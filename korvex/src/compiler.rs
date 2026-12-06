@@ -9,6 +9,8 @@ pub struct Compiler;
 
 impl Compiler {
     pub fn compile(_program: &Program, _source: &Source) -> Result<Module, Error> {
-        Ok(Module)
+        Ok(Module {
+            functions: Vec::new(),
+        })
     }
 }
