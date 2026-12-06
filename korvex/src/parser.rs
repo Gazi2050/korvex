@@ -18,6 +18,6 @@ impl<'a> Parser<'a> {
     }
 
     pub fn parse_program(self) -> Result<Program, Error> {
-        Ok(Program)
+        Ok(Program::default())
     }
 }
