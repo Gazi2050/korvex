@@ -9,6 +9,7 @@ pub enum ErrorKind {
     Parse,
     Compile,
     Runtime,
+    Load,
 }
 
 impl ErrorKind {
@@ -18,6 +19,7 @@ impl ErrorKind {
             ErrorKind::Parse => "syntax error",
             ErrorKind::Compile => "compile error",
             ErrorKind::Runtime => "runtime error",
+            ErrorKind::Load => "bytecode error",
         }
     }
 }
@@ -60,6 +62,10 @@ impl Error {
 
     pub fn runtime(message: impl Into<String>, span: Option<Span>) -> Self {
         Self::new(ErrorKind::Runtime, message, span)
+    }
+
+    pub fn load(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Load, message, None)
     }
 
     pub fn with_trace(mut self, trace: Vec<TraceFrame>) -> Self {
