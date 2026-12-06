@@ -173,6 +173,18 @@ mod tests {
     }
 
     #[test]
+    fn deep_nesting_is_truncated_not_overflowed() {
+        let heap = Heap::new();
+        let mut value = Value::Int(1);
+        for _ in 0..1100 {
+            value = heap.alloc_array(vec![value]);
+        }
+        let text = format_value(&value);
+        assert!(text.contains("..."));
+        assert!(text.len() < 200_000);
+    }
+
+    #[test]
     fn equality_handles_cycles() {
         let heap = Heap::new();
         let a = heap.alloc_array(vec![]);

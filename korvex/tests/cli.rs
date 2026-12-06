@@ -120,6 +120,23 @@ fn repl_reads_stdin() {
 }
 
 #[test]
+fn gc_stress_mode_runs_the_tour() {
+    let normal = Command::new(bin())
+        .arg("run")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/tour.kx"))
+        .output()
+        .expect("spawn");
+    let stressed = Command::new(bin())
+        .env("KORVEX_GC_STRESS", "1")
+        .arg("run")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/tour.kx"))
+        .output()
+        .expect("spawn");
+    assert!(stressed.status.success(), "{}", String::from_utf8_lossy(&stressed.stderr));
+    assert_eq!(normal.stdout, stressed.stdout);
+}
+
+#[test]
 fn emit_and_run_bytecode() {
     let src = temp_file("emit.kx", "log(21 * 2);\n");
     let kxb = src.with_extension("kxb");
