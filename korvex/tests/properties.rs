@@ -27,11 +27,10 @@ impl Rng {
 }
 
 const TOKENS: &[&str] = &[
-    "let", "const", "x", "y", "f", "=", "1", "2", "42", "0", "+", "-", "*", "/", "==", "!=",
-    "<", ">", "<=", ">=", "(", ")", "{", "}", "[", "]", ",", ";", ":", ".", "if", "else",
-    "for", "fn", "return", "true", "false", "null", "&&", "||", "!", "\"s\"", "break",
-    "continue", "->", "int", "string", "bool", "any", "log", "len", "+=", "-=", "/*", "*/",
-    "//",
+    "let", "const", "x", "y", "f", "=", "1", "2", "42", "0", "+", "-", "*", "/", "==", "!=", "<",
+    ">", "<=", ">=", "(", ")", "{", "}", "[", "]", ",", ";", ":", ".", "if", "else", "for", "fn",
+    "return", "true", "false", "null", "&&", "||", "!", "\"s\"", "break", "continue", "->", "int",
+    "string", "bool", "any", "log", "len", "+=", "-=", "/*", "*/", "//",
 ];
 
 fn random_program(rng: &mut Rng, max_tokens: usize) -> String {

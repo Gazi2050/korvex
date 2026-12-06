@@ -132,7 +132,11 @@ fn gc_stress_mode_runs_the_tour() {
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/tour.kx"))
         .output()
         .expect("spawn");
-    assert!(stressed.status.success(), "{}", String::from_utf8_lossy(&stressed.stderr));
+    assert!(
+        stressed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stressed.stderr)
+    );
     assert_eq!(normal.stdout, stressed.stdout);
 }
 
@@ -144,21 +148,41 @@ fn emit_and_run_bytecode() {
         .args(["emit", src.to_str().unwrap(), "-o", kxb.to_str().unwrap()])
         .output()
         .expect("spawn");
-    assert!(out.status.success(), "emit failed: {}", String::from_utf8_lossy(&out.stderr));
-    let run = Command::new(bin()).arg("run").arg(&kxb).output().expect("spawn");
+    assert!(
+        out.status.success(),
+        "emit failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let run = Command::new(bin())
+        .arg("run")
+        .arg(&kxb)
+        .output()
+        .expect("spawn");
     assert!(run.status.success());
     assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
 }
 
 #[test]
 fn build_standalone_executable() {
-    let src = temp_file("app.kx", "fn greet(n) { return \"hi \" + n; } log(greet(\"there\"));\n");
+    let src = temp_file(
+        "app.kx",
+        "fn greet(n) { return \"hi \" + n; } log(greet(\"there\"));\n",
+    );
     let artifact = src.with_extension("artifact");
     let out = Command::new(bin())
-        .args(["build", src.to_str().unwrap(), "-o", artifact.to_str().unwrap()])
+        .args([
+            "build",
+            src.to_str().unwrap(),
+            "-o",
+            artifact.to_str().unwrap(),
+        ])
         .output()
         .expect("spawn");
-    assert!(out.status.success(), "build failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     // The artifact must run on its own, with no korvex on PATH.
     let run = Command::new(&artifact)
@@ -175,14 +199,24 @@ fn build_rejects_double_packaging() {
     let src = temp_file("double.kx", "log(1);\n");
     let first = src.with_extension("first");
     let out = Command::new(bin())
-        .args(["build", src.to_str().unwrap(), "-o", first.to_str().unwrap()])
+        .args([
+            "build",
+            src.to_str().unwrap(),
+            "-o",
+            first.to_str().unwrap(),
+        ])
         .output()
         .expect("spawn");
     assert!(out.status.success());
     // Packaging the already-packaged artifact must fail with a hint.
     let second = src.with_extension("second");
     let out = Command::new(&first)
-        .args(["build", src.to_str().unwrap(), "-o", second.to_str().unwrap()])
+        .args([
+            "build",
+            src.to_str().unwrap(),
+            "-o",
+            second.to_str().unwrap(),
+        ])
         .output()
         .expect("spawn");
     // The packaged binary ignores arguments and just runs its payload.

@@ -1,0 +1,77 @@
+name: korvex-release
+
+# Builds the Korvex VM and a packaged sample app for six targets:
+# Linux, macOS and Windows on x86_64 and aarch64.
+# Bytecode is platform independent; each binary is built per target.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "korvex-v*"
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            suffix: ""
+            cross: false
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            suffix: ""
+            cross: true
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            suffix: ""
+            cross: false
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            suffix: ""
+            cross: false
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            suffix: ".exe"
+            cross: false
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            suffix: ".exe"
+            cross: false
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: korvex
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Add target
+        run: rustup target add ${{ matrix.target }}
+      - name: Install cross
+        if: matrix.cross
+        run: cargo install cross --locked
+      - name: Build VM (cross)
+        if: matrix.cross
+        run: cross build --release --target ${{ matrix.target }}
+      - name: Build VM (native toolchain)
+        if: ${{ !matrix.cross }}
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Build host VM for packaging
+        run: cargo build --release
+      - name: Package sample app
+        shell: bash
+        run: |
+          mkdir -p dist
+          ./target/release/korvex${{ matrix.suffix }} build examples/tour.kx \
+            -o dist/tour-${{ matrix.target }}${{ matrix.suffix }} \
+            --vm-bin ./target/${{ matrix.target }}/release/korvex${{ matrix.suffix }}
+          cp ./target/${{ matrix.target }}/release/korvex${{ matrix.suffix }} \
+            dist/korvex-${{ matrix.target }}${{ matrix.suffix }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: korvex-${{ matrix.target }}
+          path: korvex/dist/*
+          if-no-files-found: error
