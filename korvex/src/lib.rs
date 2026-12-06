@@ -22,11 +22,22 @@ use value::Value;
 
 /// Compile and run a Korvex program, returning the final value.
 pub fn run_source(name: &str, text: &str) -> Result<Value, Error> {
+    run_source_with_output(name, text, Box::new(std::io::stdout()))
+}
+
+/// Like [`run_source`], but writes `log` output to the given writer
+/// (used by tests and embedders).
+pub fn run_source_with_output(
+    name: &str,
+    text: &str,
+    output: Box<dyn std::io::Write>,
+) -> Result<Value, Error> {
     let source = Source::new(name, text);
     let tokens = lexer::Lexer::new(&source).tokenize()?;
     let program = parser::Parser::new(tokens).parse_program()?;
     let module = compiler::Compiler::compile(&program, &source)?;
-    vm::Vm::run(&module, &source)
+    let mut vm = vm::Vm::with_output(output);
+    vm.run_module(&module, &source)
 }
 
 /// Read and run a Korvex source file.
