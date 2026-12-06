@@ -24,7 +24,7 @@ use value::Value;
 pub fn run_source(name: &str, text: &str) -> Result<Value, Error> {
     let source = Source::new(name, text);
     let tokens = lexer::Lexer::new(&source).tokenize()?;
-    let program = parser::Parser::new(tokens, &source).parse_program()?;
+    let program = parser::Parser::new(tokens).parse_program()?;
     let module = compiler::Compiler::compile(&program, &source)?;
     vm::Vm::run(&module, &source)
 }
