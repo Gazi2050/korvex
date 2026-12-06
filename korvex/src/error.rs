@@ -73,6 +73,15 @@ impl Error {
         self
     }
 
+    /// Render without source text (e.g. for bytecode-only runs).
+    pub fn render_plain(&self) -> String {
+        let mut out = format!("{}: {}", self.kind.label(), self.message);
+        for frame in &self.trace {
+            out.push_str(&format!("\n  at {}", frame.function));
+        }
+        out
+    }
+
     /// Render the error for humans, including the source line if available.
     pub fn render(&self, source: &Source) -> String {
         let mut out = String::new();

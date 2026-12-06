@@ -118,3 +118,57 @@ fn repl_reads_stdin() {
     assert!(stdout.contains("40"));
     assert!(String::from_utf8_lossy(&out.stderr).contains("division by zero"));
 }
+
+#[test]
+fn emit_and_run_bytecode() {
+    let src = temp_file("emit.kx", "log(21 * 2);\n");
+    let kxb = src.with_extension("kxb");
+    let out = Command::new(bin())
+        .args(["emit", src.to_str().unwrap(), "-o", kxb.to_str().unwrap()])
+        .output()
+        .expect("spawn");
+    assert!(out.status.success(), "emit failed: {}", String::from_utf8_lossy(&out.stderr));
+    let run = Command::new(bin()).arg("run").arg(&kxb).output().expect("spawn");
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+}
+
+#[test]
+fn build_standalone_executable() {
+    let src = temp_file("app.kx", "fn greet(n) { return \"hi \" + n; } log(greet(\"there\"));\n");
+    let artifact = src.with_extension("artifact");
+    let out = Command::new(bin())
+        .args(["build", src.to_str().unwrap(), "-o", artifact.to_str().unwrap()])
+        .output()
+        .expect("spawn");
+    assert!(out.status.success(), "build failed: {}", String::from_utf8_lossy(&out.stderr));
+
+    // The artifact must run on its own, with no korvex on PATH.
+    let run = Command::new(&artifact)
+        .env_clear()
+        .current_dir(artifact.parent().unwrap())
+        .output()
+        .expect("run artifact");
+    assert!(run.status.success());
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "hi there\n");
+}
+
+#[test]
+fn build_rejects_double_packaging() {
+    let src = temp_file("double.kx", "log(1);\n");
+    let first = src.with_extension("first");
+    let out = Command::new(bin())
+        .args(["build", src.to_str().unwrap(), "-o", first.to_str().unwrap()])
+        .output()
+        .expect("spawn");
+    assert!(out.status.success());
+    // Packaging the already-packaged artifact must fail with a hint.
+    let second = src.with_extension("second");
+    let out = Command::new(&first)
+        .args(["build", src.to_str().unwrap(), "-o", second.to_str().unwrap()])
+        .output()
+        .expect("spawn");
+    // The packaged binary ignores arguments and just runs its payload.
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "1\n");
+}

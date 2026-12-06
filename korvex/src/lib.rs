@@ -34,12 +34,18 @@ pub fn run_source_with_output(
     text: &str,
     output: Box<dyn std::io::Write>,
 ) -> Result<Value, Error> {
+    let module = compile_source(name, text)?;
+    let source = Source::new(name, text);
+    let mut vm = vm::Vm::with_output(output);
+    vm.run_module(&module, &source)
+}
+
+/// Compile source text to a module without running it.
+pub fn compile_source(name: &str, text: &str) -> Result<bytecode::Module, Error> {
     let source = Source::new(name, text);
     let tokens = lexer::Lexer::new(&source).tokenize()?;
     let program = parser::Parser::new(tokens).parse_program()?;
-    let module = compiler::Compiler::compile(&program, &source)?;
-    let mut vm = vm::Vm::with_output(output);
-    vm.run_module(&module, &source)
+    compiler::Compiler::compile(&program, &source)
 }
 
 /// Read and run a Korvex source file.
