@@ -232,8 +232,6 @@ impl Vm {
         let mut functions = self.frames[fidx].functions.clone();
 
         loop {
-            self.maybe_collect();
-
             let instr: Instr = match proto.code.get(ip) {
                 Some(instr) => *instr,
                 None => {
@@ -639,6 +637,7 @@ impl Vm {
                     }
                 }
                 Op::Closure(dst, proto_index) => {
+                    self.maybe_collect();
                     let child = match functions.get(proto_index as usize) {
                         Some(proto) => proto.clone(),
                         None => {
@@ -842,6 +841,7 @@ impl Vm {
                     }
                 }
                 Op::NewArray(dst, count) => {
+                    self.maybe_collect();
                     let mut items = Vec::with_capacity(count as usize);
                     for i in 0..count {
                         items.push(self.read_reg(base, dst + 1 + i as u8));
@@ -850,6 +850,7 @@ impl Vm {
                     self.write_reg(base, dst, array);
                 }
                 Op::NewObject(dst, count) => {
+                    self.maybe_collect();
                     let mut pairs = Vec::with_capacity(count as usize);
                     for i in 0..count {
                         let key_reg = dst + 1 + i as u8 * 2;
