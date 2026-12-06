@@ -222,6 +222,9 @@ impl Vm {
     // ------------------------------------------------------------------
 
     fn execute(&mut self, _source: &Source) -> Result<Value, Error> {
+        if self.frames.is_empty() {
+            return Ok(Value::Null);
+        }
         let mut fidx = self.frames.len() - 1;
         let mut ip = self.frames[fidx].ip;
         let mut base = self.frames[fidx].base;

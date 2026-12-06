@@ -217,12 +217,10 @@ impl<'a> Lexer<'a> {
                 b'"' => self.read_string()?,
                 c if c.is_ascii_digit() => self.read_int()?,
                 c if c.is_ascii_alphabetic() || c == b'_' => self.read_ident(),
-                other => {
-                    let span = Span::new(start, start + 1);
-                    return Err(Error::lex(
-                        format!("unexpected character '{}'", other as char),
-                        span,
-                    ));
+                _ => {
+                    let ch = self.text[start..].chars().next().unwrap_or('\u{fffd}');
+                    let span = Span::new(start, start + ch.len_utf8());
+                    return Err(Error::lex(format!("unexpected character '{ch}'"), span));
                 }
             },
         };

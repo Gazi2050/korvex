@@ -2,6 +2,8 @@
 
 **Luma** is a minimal interpreted programming language built from scratch in **Go**. It is purely designed to provide a clean and simple syntax without extra complexity.
 
+> **Korvex** is the Rust implementation of this language, living in [`korvex/`](korvex/README.md) with the `.kx` file extension: a register-based bytecode VM, optional type annotations, and standalone executables.
+
 ## 🚀 Installation
 
 Ensure you have [Go](https://go.dev/) (version 1.18+) installed.
