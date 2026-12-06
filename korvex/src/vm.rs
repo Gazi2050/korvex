@@ -62,6 +62,11 @@ impl Vm {
 
     /// Run a compiled module on this VM, keeping globals across runs (REPL).
     pub fn run_module(&mut self, module: &Module, source: &Source) -> Result<Value, Error> {
+        // A previous run may have aborted mid-execution: drop its stack and
+        // frames but keep globals so the session survives errors.
+        self.stack.clear();
+        self.frames.clear();
+        self.open_upvalues.clear();
         let main = match module.functions.first() {
             Some(proto) => proto.clone(),
             None => return Err(Error::runtime("module has no entry function", None)),
