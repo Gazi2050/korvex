@@ -12,6 +12,10 @@ path = "src/lib.rs"
 name = "korvex"
 path = "src/main.rs"
 
+[[bench]]
+name = "vm"
+harness = false
+
 [profile.release]
 lto = "fat"
 codegen-units = 1

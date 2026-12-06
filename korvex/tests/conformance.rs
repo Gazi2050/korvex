@@ -233,7 +233,7 @@ fn cases() -> Vec<Case> {
         c(
             "typed_assign_runtime",
             "let x: int = 1; x = \"s\";",
-            err("runtime error: type error: 'x' expected int, got string"),
+            err("runtime error: type error: expected int, got string"),
         ),
         c(
             "typed_param_runtime",

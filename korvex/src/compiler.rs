@@ -169,10 +169,29 @@ pub struct Compiler<'a> {
     stack: Vec<FnState>,
     interner: Interner,
     const_globals: Vec<String>,
+    /// REPL mode keeps top-level bindings as globals so they survive across
+    /// inputs; script mode makes them ordinary locals for speed.
+    persistent_globals: bool,
 }
 
 impl<'a> Compiler<'a> {
     pub fn compile(program: &crate::ast::Program, source: &'a Source) -> Result<Module, Error> {
+        Self::compile_with(program, source, false)
+    }
+
+    /// Compile one REPL input: top-level bindings persist as globals.
+    pub fn compile_repl(
+        program: &crate::ast::Program,
+        source: &'a Source,
+    ) -> Result<Module, Error> {
+        Self::compile_with(program, source, true)
+    }
+
+    fn compile_with(
+        program: &crate::ast::Program,
+        source: &'a Source,
+        persistent_globals: bool,
+    ) -> Result<Module, Error> {
         let mut compiler = Self {
             _source: source,
             // Index 0 is reserved for the entry function.
@@ -180,6 +199,7 @@ impl<'a> Compiler<'a> {
             stack: Vec::new(),
             interner: Interner::new(),
             const_globals: Vec::new(),
+            persistent_globals,
         };
         compiler
             .stack
@@ -561,7 +581,10 @@ impl<'a> Compiler<'a> {
             }
             self.emit(Op::CheckType(reg, tag), span);
         }
-        if self.cur().scope_depth == 0 {
+        // Functions stay globals at the top level so recursion and mutual
+        // recursion work; everything else is a local for speed.
+        let is_function = matches!(value, Expr::Function { .. });
+        if self.cur().scope_depth == 0 && (self.persistent_globals || is_function) {
             let key = self.const_str(&name.name, name.span)?;
             self.emit(Op::DefineGlobal(reg, key, tag, is_const), span);
             self.reset_reg(reg);
@@ -1041,12 +1064,26 @@ mod tests {
         compile(src).expect_err("expected compile error").message
     }
 
+    fn disasm_repl(src: &str) -> String {
+        let source = Source::new("t.kx", src);
+        let tokens = Lexer::new(&source).tokenize().unwrap();
+        let program = Parser::new(tokens).parse_program().unwrap();
+        disassemble(&Compiler::compile_repl(&program, &source).expect("compile failed"))
+    }
+
     #[test]
     fn globals_and_arithmetic() {
-        let text = disasm("let x = 1 + 2; x;");
+        let text = disasm_repl("let x = 1 + 2; x;");
         assert!(text.contains("LoadK"));
         assert!(text.contains("DefineGlobal"));
         assert!(text.contains("GetGlobal"));
+    }
+
+    #[test]
+    fn script_top_level_bindings_are_locals() {
+        let text = disasm("let x = 1 + 2; x;");
+        assert!(!text.contains("DefineGlobal"));
+        assert!(!text.contains("GetGlobal"));
     }
 
     #[test]

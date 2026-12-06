@@ -47,8 +47,8 @@ pub fn feed(vm: &mut Vm, buffer: &mut String, line: &str) -> Outcome {
         buffer.clear();
         return Outcome::Value(Value::Null);
     }
-    let result =
-        Compiler::compile(&program, &source).and_then(|module| vm.run_module(&module, &source));
+    let result = Compiler::compile_repl(&program, &source)
+        .and_then(|module| vm.run_module(&module, &source));
     match result {
         Ok(value) => {
             buffer.clear();
