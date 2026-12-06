@@ -7,13 +7,13 @@ use crate::token::Token;
 
 pub struct Parser<'a> {
     #[allow(dead_code)]
-    tokens: Vec<Token>,
+    tokens: Vec<Token<'a>>,
     #[allow(dead_code)]
     source: &'a Source,
 }
 
 impl<'a> Parser<'a> {
-    pub fn new(tokens: Vec<Token>, source: &'a Source) -> Self {
+    pub fn new(tokens: Vec<Token<'a>>, source: &'a Source) -> Self {
         Self { tokens, source }
     }
 
