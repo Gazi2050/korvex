@@ -76,6 +76,12 @@ pub enum Op {
     Sub(u8, u8, u8),
     Mul(u8, u8, u8),
     Div(u8, u8, u8),
+    AddK(u8, u8, u16),
+    SubK(u8, u8, u16),
+    MulK(u8, u8, u16),
+    DivK(u8, u8, u16),
+    Inc(u8),
+    Dec(u8),
     Neg(u8, u8),
     Not(u8, u8),
 
@@ -91,6 +97,10 @@ pub enum Op {
     Jump(i32),
     JumpIfFalse(u8, i32),
     JumpIfTrue(u8, i32),
+    JumpIfLtK(u8, u16, i32),
+    JumpIfLeK(u8, u16, i32),
+    JumpIfGtK(u8, u16, i32),
+    JumpIfGeK(u8, u16, i32),
 
     // Functions
     Call(u8, u8),

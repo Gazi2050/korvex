@@ -358,6 +358,85 @@ impl Vm {
                     };
                     self.write_reg(base, dst, value);
                 }
+                Op::AddK(dst, src, k)
+                | Op::SubK(dst, src, k)
+                | Op::MulK(dst, src, k)
+                | Op::DivK(dst, src, k) => {
+                    let left = self.read_reg(base, src);
+                    let kv = match self.constant(&proto, k)? {
+                        Const::Int(i) => *i,
+                        Const::Str(_) => {
+                            return Err(self.runtime_error("expected an int constant", instr.span));
+                        }
+                    };
+                    let x = match left {
+                        Value::Int(x) => x,
+                        other => {
+                            let symbol = match instr.op {
+                                Op::AddK(..) => "+",
+                                Op::SubK(..) => "-",
+                                Op::MulK(..) => "*",
+                                _ => "/",
+                            };
+                            return Err(self.runtime_error(
+                                format!(
+                                    "operator '{symbol}' expects ints, got {} and int",
+                                    Self::type_name(&other)
+                                ),
+                                instr.span,
+                            ));
+                        }
+                    };
+                    let result = match instr.op {
+                        Op::AddK(..) => x.checked_add(kv),
+                        Op::SubK(..) => x.checked_sub(kv),
+                        Op::MulK(..) => x.checked_mul(kv),
+                        _ => {
+                            if kv == 0 {
+                                return Err(self.runtime_error("division by zero", instr.span));
+                            }
+                            x.checked_div(kv)
+                        }
+                    };
+                    match result {
+                        Some(v) => self.write_reg(base, dst, Value::Int(v)),
+                        None => {
+                            return Err(self.runtime_error("integer overflow", instr.span));
+                        }
+                    }
+                }
+                Op::Inc(reg) | Op::Dec(reg) => {
+                    let value = self.read_reg(base, reg);
+                    match value {
+                        Value::Int(x) => {
+                            let result = if matches!(instr.op, Op::Inc(..)) {
+                                x.checked_add(1)
+                            } else {
+                                x.checked_sub(1)
+                            };
+                            match result {
+                                Some(v) => self.write_reg(base, reg, Value::Int(v)),
+                                None => {
+                                    return Err(self.runtime_error("integer overflow", instr.span));
+                                }
+                            }
+                        }
+                        other => {
+                            let symbol = if matches!(instr.op, Op::Inc(..)) {
+                                "+="
+                            } else {
+                                "-="
+                            };
+                            return Err(self.runtime_error(
+                                format!(
+                                    "operator '{symbol}' expects int, got {}",
+                                    Self::type_name(&other)
+                                ),
+                                instr.span,
+                            ));
+                        }
+                    }
+                }
                 Op::Eq(dst, a, b) | Op::Neq(dst, a, b) => {
                     let (l, r) = (self.read_reg(base, a), self.read_reg(base, b));
                     let equal = values_equal(&l, &r);
@@ -414,6 +493,36 @@ impl Vm {
                         ));
                     }
                 },
+                Op::JumpIfLtK(reg, k, offset)
+                | Op::JumpIfLeK(reg, k, offset)
+                | Op::JumpIfGtK(reg, k, offset)
+                | Op::JumpIfGeK(reg, k, offset) => {
+                    let value = self.read_reg(base, reg);
+                    let kv = match self.constant(&proto, k)? {
+                        Const::Int(i) => *i,
+                        Const::Str(_) => {
+                            return Err(self.runtime_error("expected an int constant", instr.span));
+                        }
+                    };
+                    let x = match value {
+                        Value::Int(x) => x,
+                        other => {
+                            return Err(self.runtime_error(
+                                format!("cannot compare {} and int", Self::type_name(&other)),
+                                instr.span,
+                            ));
+                        }
+                    };
+                    let keep_going = match instr.op {
+                        Op::JumpIfLtK(..) => x < kv,
+                        Op::JumpIfLeK(..) => x <= kv,
+                        Op::JumpIfGtK(..) => x > kv,
+                        _ => x >= kv,
+                    };
+                    if !keep_going {
+                        ip = ip.saturating_add_signed(offset as isize);
+                    }
+                }
                 Op::Call(callee_reg, argc) => {
                     let callee_abs = base + callee_reg as usize;
                     let callee = self.read_reg(base, callee_reg);

@@ -64,6 +64,13 @@ fn static_type(expr: &Expr) -> Option<TypeTag> {
     }
 }
 
+fn int_literal(expr: &Expr) -> Option<i64> {
+    match expr {
+        Expr::Int { value, .. } => Some(*value),
+        _ => None,
+    }
+}
+
 fn fold_int(expr: &Expr) -> Option<i64> {
     match expr {
         Expr::Int { value, .. } => Some(*value),
@@ -252,8 +259,14 @@ impl<'a> Compiler<'a> {
         let offset = i32::try_from(offset).unwrap_or(i32::MAX);
         let code = &mut self.cur_mut().code;
         match &mut code[index].op {
-            Op::Jump(o) | Op::JumpIfFalse(_, o) | Op::JumpIfTrue(_, o) => *o = offset,
-            other => *other = Op::Jump(offset), // never happens
+            Op::Jump(o)
+            | Op::JumpIfFalse(_, o)
+            | Op::JumpIfTrue(_, o)
+            | Op::JumpIfLtK(_, _, o)
+            | Op::JumpIfLeK(_, _, o)
+            | Op::JumpIfGtK(_, _, o)
+            | Op::JumpIfGeK(_, _, o) => *o = offset,
+            _ => {} // not a jump: leave untouched
         }
     }
 
@@ -650,9 +663,7 @@ impl<'a> Compiler<'a> {
         let loop_start = self.here();
         let mut exit_jumps = Vec::new();
         if let Some(cond) = cond {
-            let reg = self.compile_expr(cond)?;
-            exit_jumps.push(self.emit_jump(Op::JumpIfFalse(reg, 0), cond.span()));
-            self.reset_reg(reg);
+            exit_jumps.push(self.compile_loop_condition(cond)?);
         }
         self.cur_mut().loops.push(LoopCtx {
             break_jumps: Vec::new(),
@@ -668,9 +679,7 @@ impl<'a> Compiler<'a> {
             for jump in ctx.continue_jumps {
                 self.patch_jump(jump);
             }
-            let reg = self.compile_expr(post)?;
-            self.emit(Op::Pop(reg), post.span());
-            self.reset_reg(reg);
+            self.compile_post(post)?;
         } else {
             for jump in ctx.continue_jumps {
                 let offset = loop_start as i64 - (jump as i64 + 1);
@@ -686,6 +695,103 @@ impl<'a> Compiler<'a> {
             self.patch_jump(jump);
         }
         self.end_scope(span);
+        Ok(())
+    }
+
+    /// Compile a loop condition, fusing `i < N` style comparisons into one
+    /// instruction that jumps when the condition is false.
+    fn compile_loop_condition(&mut self, cond: &Expr) -> Result<usize, Error> {
+        if let Expr::Binary {
+            op,
+            left,
+            right,
+            span,
+        } = cond
+            && let Some(value) = int_literal(right)
+            && u16::try_from(value).is_ok()
+        {
+            let fused = match op {
+                BinaryOp::Lt => Some(0),
+                BinaryOp::Lte => Some(1),
+                BinaryOp::Gt => Some(2),
+                BinaryOp::Gte => Some(3),
+                _ => None,
+            };
+            if let Some(which) = fused {
+                let k = self.add_const(Const::Int(value), *span)?;
+                let (reg, temp) = self.compile_operand(left)?;
+                let opcode = match which {
+                    0 => Op::JumpIfLtK(reg, k, 0),
+                    1 => Op::JumpIfLeK(reg, k, 0),
+                    2 => Op::JumpIfGtK(reg, k, 0),
+                    _ => Op::JumpIfGeK(reg, k, 0),
+                };
+                let jump = self.emit_jump(opcode, *span);
+                if temp {
+                    self.reset_reg(reg);
+                }
+                return Ok(jump);
+            }
+        }
+        let reg = self.compile_expr(cond)?;
+        let jump = self.emit_jump(Op::JumpIfFalse(reg, 0), cond.span());
+        self.reset_reg(reg);
+        Ok(jump)
+    }
+
+    /// Compile the `for` post expression. `x += 1` / `x -= 1` become a single
+    /// `Inc`/`Dec` and skip the trailing pop.
+    fn compile_post(&mut self, post: &Expr) -> Result<(), Error> {
+        if let Expr::Assign {
+            target,
+            op,
+            value,
+            span,
+        } = post
+            && matches!(op, AssignOp::Add | AssignOp::Sub)
+            && int_literal(value) == Some(1)
+        {
+            let delta = if *op == AssignOp::Add { 1 } else { -1 };
+            let fn_index = self.stack.len() - 1;
+            if let Some(local_index) = self.resolve_local(fn_index, &target.name) {
+                let reg = self.stack[fn_index].locals[local_index].reg;
+                let opcode = if delta == 1 {
+                    Op::Inc(reg)
+                } else {
+                    Op::Dec(reg)
+                };
+                self.emit(opcode, *span);
+                return Ok(());
+            }
+            if let Some(upvalue) = self.resolve_upvalue(fn_index, &target.name) {
+                let base = self.alloc_reg(*span)?;
+                self.emit(Op::GetUpvalue(base, upvalue), *span);
+                let opcode = if delta == 1 {
+                    Op::Inc(base)
+                } else {
+                    Op::Dec(base)
+                };
+                self.emit(opcode, *span);
+                self.emit(Op::SetUpvalue(base, upvalue), *span);
+                self.reset_reg(base);
+                return Ok(());
+            }
+            let key = self.const_str(&target.name, target.span)?;
+            let base = self.alloc_reg(*span)?;
+            self.emit(Op::GetGlobal(base, key), *span);
+            let opcode = if delta == 1 {
+                Op::Inc(base)
+            } else {
+                Op::Dec(base)
+            };
+            self.emit(opcode, *span);
+            self.emit(Op::SetGlobal(base, key), *span);
+            self.reset_reg(base);
+            return Ok(());
+        }
+        let reg = self.compile_expr(post)?;
+        self.emit(Op::Pop(reg), post.span());
+        self.reset_reg(reg);
         Ok(())
     }
 
@@ -823,6 +929,18 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Compile an operand, returning a local's register directly when that
+    /// avoids a `Move` (operand registers are only read, never written).
+    fn compile_operand(&mut self, expr: &Expr) -> Result<(u8, bool), Error> {
+        if let Expr::Ident(ident) = expr {
+            let fn_index = self.stack.len() - 1;
+            if let Some(local_index) = self.resolve_local(fn_index, &ident.name) {
+                return Ok((self.stack[fn_index].locals[local_index].reg, false));
+            }
+        }
+        Ok((self.compile_expr(expr)?, true))
+    }
+
     fn compile_ident(&mut self, ident: &Ident) -> Result<u8, Error> {
         let reg = self.alloc_reg(ident.span)?;
         let fn_index = self.stack.len() - 1;
@@ -866,22 +984,49 @@ impl<'a> Compiler<'a> {
             self.patch_jump(jump);
             Ok(dst)
         } else {
-            let dst = self.compile_expr(left)?;
+            let (left_reg, left_temp) = self.compile_operand(left)?;
+            if let Some(value) = int_literal(right)
+                && u16::try_from(value).is_ok()
+                && matches!(
+                    op,
+                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div
+                )
+            {
+                let k = self.add_const(Const::Int(value), span)?;
+                let dst = if left_temp {
+                    left_reg
+                } else {
+                    self.alloc_reg(span)?
+                };
+                let opcode = match op {
+                    BinaryOp::Add => Op::AddK(dst, left_reg, k),
+                    BinaryOp::Sub => Op::SubK(dst, left_reg, k),
+                    BinaryOp::Mul => Op::MulK(dst, left_reg, k),
+                    _ => Op::DivK(dst, left_reg, k),
+                };
+                self.emit(opcode, span);
+                return Ok(dst);
+            }
+            let dst = if left_temp {
+                left_reg
+            } else {
+                self.alloc_reg(span)?
+            };
             let right_reg = self.compile_expr(right)?;
-            let op = match op {
-                BinaryOp::Add => Op::Add(dst, dst, right_reg),
-                BinaryOp::Sub => Op::Sub(dst, dst, right_reg),
-                BinaryOp::Mul => Op::Mul(dst, dst, right_reg),
-                BinaryOp::Div => Op::Div(dst, dst, right_reg),
-                BinaryOp::Eq => Op::Eq(dst, dst, right_reg),
-                BinaryOp::Neq => Op::Neq(dst, dst, right_reg),
-                BinaryOp::Lt => Op::Lt(dst, dst, right_reg),
-                BinaryOp::Gt => Op::Gt(dst, dst, right_reg),
-                BinaryOp::Lte => Op::Lte(dst, dst, right_reg),
-                BinaryOp::Gte => Op::Gte(dst, dst, right_reg),
+            let opcode = match op {
+                BinaryOp::Add => Op::Add(dst, left_reg, right_reg),
+                BinaryOp::Sub => Op::Sub(dst, left_reg, right_reg),
+                BinaryOp::Mul => Op::Mul(dst, left_reg, right_reg),
+                BinaryOp::Div => Op::Div(dst, left_reg, right_reg),
+                BinaryOp::Eq => Op::Eq(dst, left_reg, right_reg),
+                BinaryOp::Neq => Op::Neq(dst, left_reg, right_reg),
+                BinaryOp::Lt => Op::Lt(dst, left_reg, right_reg),
+                BinaryOp::Gt => Op::Gt(dst, left_reg, right_reg),
+                BinaryOp::Lte => Op::Lte(dst, left_reg, right_reg),
+                BinaryOp::Gte => Op::Gte(dst, left_reg, right_reg),
                 BinaryOp::And | BinaryOp::Or => unreachable!(),
             };
-            self.emit(op, span);
+            self.emit(opcode, span);
             self.reset_reg(right_reg);
             Ok(dst)
         }
