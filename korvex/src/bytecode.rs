@@ -53,6 +53,7 @@ pub struct UpvalueSpec {
     pub index: u8,
     pub from_parent_local: bool,
     pub type_tag: TypeTag,
+    pub is_const: bool,
 }
 
 /// A single instruction with the source location that produced it.
@@ -100,7 +101,7 @@ pub enum Op {
     CloseUpvalue(u8),
 
     // Globals
-    DefineGlobal(u8, u16),
+    DefineGlobal(u8, u16, TypeTag, bool),
     GetGlobal(u8, u16),
     SetGlobal(u8, u16),
 
