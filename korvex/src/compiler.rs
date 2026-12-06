@@ -884,24 +884,24 @@ impl<'a> Compiler<'a> {
                     span,
                 ));
             }
+            // The result lives in a temporary so a statement `Pop` can never
+            // clobber the variable itself.
             let value_reg = match op {
                 AssignOp::Assign => self.compile_expr(value)?,
                 compound => {
-                    // The variable's register is already the left operand.
+                    let tmp = self.alloc_reg(span)?;
                     let rhs = self.compile_expr(value)?;
                     let bin = compound.binary().unwrap_or(BinaryOp::Add);
-                    self.emit(arith_op(bin, reg, reg, rhs), span);
+                    self.emit(arith_op(bin, tmp, reg, rhs), span);
                     self.reset_reg(rhs);
-                    reg
+                    tmp
                 }
             };
             if tag != TypeTag::Any {
                 self.emit(Op::CheckType(value_reg, tag), span);
             }
-            if value_reg != reg {
-                self.emit(Op::Move(reg, value_reg), span);
-            }
-            return Ok(reg);
+            self.emit(Op::Move(reg, value_reg), span);
+            return Ok(value_reg);
         }
 
         if let Some(upvalue) = self.resolve_upvalue(fn_index, &target.name) {
