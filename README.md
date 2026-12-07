@@ -7,39 +7,11 @@
 ╚═╝  ╚═╝   ╚═════╝   ╚═╝  ╚═╝    ╚═══╝    ╚══════╝  ╚═╝  ╚═╝
 </pre>
 
-# Korvex – A Fast, Lightweight, Safe Programming Language
-
 **Korvex** is a minimal interpreted programming language built from scratch in **Rust**. It pairs a clean, simple syntax with a register-based bytecode VM, optional type annotations and a single powerful loop. It is 100% safe Rust (`#![forbid(unsafe_code)]`) with zero runtime dependencies, and it can package your programs into standalone executables for Linux, macOS and Windows.
 
 ## 🚀 Installation
 
-Grab a prebuilt binary from the [Releases page](https://github.com/Gazi2050/Korvex/releases/latest) — or build from source with `cargo build --release`.
-
-### Linux
-
-```bash
-VER=$(basename $(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/Gazi2050/Korvex/releases/latest))
-curl -fsSL -o korvex "https://github.com/Gazi2050/Korvex/releases/download/${VER}/korvex_${VER}_linux_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
-chmod +x korvex && sudo mv korvex /usr/local/bin/korvex
-```
-
-### macOS
-
-```bash
-VER=$(basename $(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/Gazi2050/Korvex/releases/latest))
-curl -fsSL -o korvex "https://github.com/Gazi2050/Korvex/releases/download/${VER}/korvex_${VER}_darwin_$(uname -m | sed 's/x86_64/amd64/')"
-chmod +x korvex && sudo mv korvex /usr/local/bin/korvex
-```
-
-### Windows (PowerShell)
-
-```powershell
-$ver = (Invoke-WebRequest -UseBasicParsing https://github.com/Gazi2050/Korvex/releases/latest).BaseResponse.ResponseUri.Segments[-1].Trim('/')
-$arch = @{AMD64='amd64'; ARM64='arm64'}[$env:PROCESSOR_ARCHITECTURE]
-Invoke-WebRequest "https://github.com/Gazi2050/Korvex/releases/download/$ver/korvex_${ver}_windows_${arch}.exe" -OutFile korvex.exe
-```
-
-Uninstall: `sudo rm /usr/local/bin/korvex` (Linux/macOS), delete `korvex.exe` (Windows).
+Download a prebuilt binary for your platform (Linux, macOS or Windows, `amd64` or `arm64`) from the [**latest release**](https://github.com/Gazi2050/korvex/releases/latest) — or build from source with `cargo build --release`.
 
 ## 🕹️ Usage
 
