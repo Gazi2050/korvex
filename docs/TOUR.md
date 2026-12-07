@@ -2,6 +2,18 @@
 
 A guided walk through every Korvex feature, with examples you can run.
 
+## Contents
+
+- [Variables](#variables)
+- [Arrays](#arrays)
+- [Objects](#objects)
+- [Condition](#condition)
+- [Loop](#loop)
+- [Function](#function)
+- [Math](#math)
+- [Operators](#operators)
+- [Built-in Functions](#built-in-functions)
+- [Data Types](#data-types)
 
 ### Variables
 
@@ -14,14 +26,6 @@ Korvex provides two ways to store data depending on whether you need to change i
   - ✅ Use `const` for values that never change (like configuration or math constants).
   - ✅ Use `let` for counters or values that must be updated.
   - ❌ Don't try to reassign a `const`. The interpreter will throw an error.
-
-| Operator | Meaning |
-|---|---|
-| `=` | assign (the right-hand side is evaluated once) |
-| `+=` | add and reassign |
-| `-=` | subtract and reassign |
-| `*=` | multiply and reassign |
-| `/=` | divide and reassign |
 
 ```kx
 let score = 100;    // Can be updated
@@ -148,7 +152,15 @@ Korvex operators are strict about types — a mismatch is a runtime error, never
 | Comparison | `==` `!=` `<` `>` `<=` `>=` | ints only; result is always `bool` |
 | Logic | `&&` `\|\|` `!` | `bool` only; `&&` and `\|\|` short-circuit |
 | Arithmetic | `+` `-` `*` `/` (unary `-`) | ints (`+` also concatenates strings) |
-| Assignment | `= += -= *= /=` | see Variables; right-hand side evaluated once |
+| Assignment | `=` `+=` `-=` `*=` `/=` | write to a variable (detail below) |
+
+| Operator | Meaning |
+|---|---|
+| `=` | assign (the right-hand side is evaluated once) |
+| `+=` | add and reassign |
+| `-=` | subtract and reassign |
+| `*=` | multiply and reassign |
+| `/=` | divide and reassign |
 
 - **Usage Tips:**
   - ✅ Learn precedence once: unary, then `*` `/`, then `+` `-`, then comparisons, then `==`, then `&&`, then `||`, then `=`.
