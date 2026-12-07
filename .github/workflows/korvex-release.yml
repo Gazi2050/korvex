@@ -142,9 +142,7 @@ jobs:
       - name: Build VM (native toolchain)
         if: ${{ !matrix.cross }}
         run: cargo build --release --target ${{ matrix.target }}
-      - name: Build host VM for packaging
-        run: cargo build --release
-      - name: Package sample app
+      - name: Stage release binary
         shell: bash
         env:
           TAG: ${{ needs.version.outputs.new_tag }}
@@ -154,9 +152,6 @@ jobs:
           SUFFIX: ${{ matrix.suffix }}
         run: |
           mkdir -p dist
-          ./target/release/korvex${SUFFIX} build examples/tour.kx \
-            -o "dist/tour_${TAG}_${OS_NAME}_${ARCH}${SUFFIX}" \
-            --vm-bin "./target/${TARGET}/release/korvex${SUFFIX}"
           cp "./target/${TARGET}/release/korvex${SUFFIX}" \
             "dist/korvex_${TAG}_${OS_NAME}_${ARCH}${SUFFIX}"
       - name: Upload artifact

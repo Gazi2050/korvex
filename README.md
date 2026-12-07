@@ -1,41 +1,53 @@
+<pre>
+██╗  ██╗   ██████╗   ██████╗   ██╗   ██╗  ███████╗  ██╗  ██╗
+██║ ██╔╝  ██╔═══██╗  ██╔══██╗  ██║   ██║  ██╔════╝  ╚██╗██╔╝
+█████╔╝   ██║   ██║  ██████╔╝  ██║   ██║  █████╗     ╚███╔╝
+██╔═██╗   ██║   ██║  ██╔══██╗  ╚██╗ ██╔╝  ██╔══╝     ██╔██╗
+██║  ██║  ╚██████╔╝  ██║  ██║   ╚████╔╝   ███████╗  ██╔╝ ██╗
+╚═╝  ╚═╝   ╚═════╝   ╚═╝  ╚═╝    ╚═══╝    ╚══════╝  ╚═╝  ╚═╝
+</pre>
+
 # Korvex – A Fast, Lightweight, Safe Programming Language
 
 **Korvex** is a minimal interpreted programming language built from scratch in **Rust**. It pairs a clean, simple syntax with a register-based bytecode VM, optional type annotations and a single powerful loop. It is 100% safe Rust (`#![forbid(unsafe_code)]`) with zero runtime dependencies, and it can package your programs into standalone executables for Linux, macOS and Windows.
 
 ## 🚀 Installation
 
-Ensure you have [Rust](https://rustup.rs/) (stable toolchain) installed, or download a prebuilt binary from the Releases page.
+Grab a prebuilt binary from the [Releases page](https://github.com/Gazi2050/Korvex/releases/latest) — or build from source with `cargo build --release`.
 
-### 1. Clone the Repository
+### Linux
 
 ```bash
-git clone https://github.com/Gazi2050/Korvex.git
-cd Korvex
+VER=$(basename $(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/Gazi2050/Korvex/releases/latest))
+curl -fsSL -o korvex "https://github.com/Gazi2050/Korvex/releases/download/${VER}/korvex_${VER}_linux_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+chmod +x korvex && sudo mv korvex /usr/local/bin/korvex
 ```
 
-### 2. Global Installation
+### macOS
 
-| Platform       | One-Line Install Command                                                             | 🗑️ Uninstall                      |
-| :------------- | :----------------------------------------------------------------------------------- | :-------------------------------- |
-| **🐧 Linux**   | `cargo build --release && sudo mv target/release/korvex /usr/local/bin/korvex`        | `sudo rm /usr/local/bin/korvex`    |
-| **🍎 macOS**   | `cargo build --release && sudo mv target/release/korvex /usr/local/bin/korvex`        | `sudo rm /usr/local/bin/korvex`    |
-| **🪟 Windows** | `cargo build --release && move target\release\korvex.exe C:\Windows\System32\` (Admin) | `del C:\Windows\System32\korvex.exe` |
+```bash
+VER=$(basename $(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/Gazi2050/Korvex/releases/latest))
+curl -fsSL -o korvex "https://github.com/Gazi2050/Korvex/releases/download/${VER}/korvex_${VER}_darwin_$(uname -m | sed 's/x86_64/amd64/')"
+chmod +x korvex && sudo mv korvex /usr/local/bin/korvex
+```
 
-The `korvex` command is now ready!
+### Windows (PowerShell)
+
+```powershell
+$ver = (Invoke-WebRequest -UseBasicParsing https://github.com/Gazi2050/Korvex/releases/latest).BaseResponse.ResponseUri.Segments[-1].Trim('/')
+$arch = @{AMD64='amd64'; ARM64='arm64'}[$env:PROCESSOR_ARCHITECTURE]
+Invoke-WebRequest "https://github.com/Gazi2050/Korvex/releases/download/$ver/korvex_${ver}_windows_${arch}.exe" -OutFile korvex.exe
+```
+
+Uninstall: `sudo rm /usr/local/bin/korvex` (Linux/macOS), delete `korvex.exe` (Windows).
 
 ## 🕹️ Usage
 
-Korvex provides two primary environments for development.
-
 ### 1. Interactive REPL
-
-Execute code line by line for quick testing. The REPL supports multi-line input, keeps state between lines, and survives errors.
 
 ```bash
 korvex
 ```
-
-**Example:**
 
 ```text
 >> let name = "Korvex";
@@ -45,11 +57,9 @@ Hello Korvex
 3
 ```
 
-_(Use `Ctrl+D` or `:quit` to exit)_
+Multi-line input, persistent state, survives errors. `Ctrl+D` or `:quit` to exit.
 
 ### 2. Script Execution
-
-Run entire `.kx` files containing your Korvex code.
 
 ```bash
 korvex run index.kx
@@ -59,51 +69,31 @@ korvex run index.kx
 
 ```bash
 korvex emit app.kx -o app.kxb   # portable bytecode
-korvex build app.kx -o app     # one executable, no Korvex needed to run it
+korvex build app.kx -o app      # one executable, no Korvex needed to run it
 ./app
 ```
 
-## ✨ Features
+## ✨ Language Tour
 
-### Variables
-
-`let` declarations create mutable variables; `const` declarations are read-only.
+Variables are `let` (mutable) or `const` (read-only); seven value types (`null`, `bool`, `int`, `string`, `array`, `object`, `fn`) with optional runtime-checked annotations:
 
 ```kx
-let score = 100;    // Can be updated
-const PI = 3;       // Fixed value
-score += 10;
-```
-
-### Types
-
-Korvex has seven value types: `null`, `bool`, `int` (64-bit), `string`, `array`, `object` and `fn`. Annotations are optional and checked at runtime.
-
-```kx
+let score = 100;
+const PI = 3;
 let age: int = 20;
-let name: string = "Korvex";
 fn add(a: int, b: int) -> int { return a + b; }
 ```
 
-### Arrays
-
-Ordered lists that can hold any mix of values. Access starts at index `0`.
+Arrays and objects use familiar syntax:
 
 ```kx
 let list = [1, "Korvex", true];
 log(list[0]); // Output: 1
-```
-
-### Objects
-
-Store data in key-value pairs and read it with dot notation.
-
-```kx
 let user = { name: "Gazi", id: 1 };
 log(user.name); // Output: Gazi
 ```
 
-### Condition
+One loop keyword covers every loop; conditions chain with `&&`, `||`, `!`:
 
 ```kx
 if (score > 50) {
@@ -113,56 +103,41 @@ if (score > 50) {
 } else {
     log("Try Again");
 }
-```
 
-Combine conditions with `&&`, `||` and `!`.
-
-### Loop
-
-One keyword handles every loop: `for (init; condition; post)`. Every section is optional.
-
-```kx
 for (let i = 0; i < 5; i += 1) {
+    if (i == 2) { continue; }
+    if (i == 5) { break; }
     log("Iteration:", i);
 }
-
-for (; condition; ) { }   // while
-for (;;) { break; }      // infinite, exit with break
 ```
 
-`break` and `continue` work as expected.
-
-### Function
-
-Functions are first-class: assign them, pass them, return them.
+Functions are first-class; math follows standard precedence with clean runtime errors (never crashes) on overflow or division by zero:
 
 ```kx
 fn greet(name) {
     return "Hello, " + name;
 }
 log(greet("User"));
-
 let double = fn(n) { return n * 2; };
 ```
 
-### Math
+Two builtins: `log(...)` prints values, `len(val)` counts string characters or array items.
 
-Standard precedence (`*` and `/` before `+` and `-`), overridable with parentheses. Integers are 64-bit; overflow and division by zero are clean runtime errors, never crashes.
+## ⚡ Performance Snapshot
 
-```kx
-let result = (10 + 2) * 5 / 2;
-log(result); // Output: 30
-```
+| Implementation | Sum loop (same program, one run) |
+|---|---:|
+| **Korvex** | **~21 ms** |
+| Node.js | ~37 ms |
+| Python 3 (CPython) | ~42 ms |
 
-### Built-in Functions
+Full numbers and caveats: [Benchmarks](docs/BENCHMARKS.md).
 
-- `log(...)`: Prints one or more values.
-- `len(val)`: Number of characters in a string or items in an array.
+## 🔒 Safety Snapshot
 
-```kx
-log("Items:", [1, 2, 3]);
-let size = len("Korvex"); // Returns 6
-```
+- `#![forbid(unsafe_code)]` — no `unsafe` anywhere, no panics on any input.
+- No leaks (cycle-collecting GC); no file or network access from the language.
+- Full model: [Security](docs/SECURITY.md) · Internals: [Architecture](docs/ARCHITECTURE.md).
 
 ## 📖 Deep Dive
 
@@ -170,3 +145,13 @@ let size = len("Korvex"); // Returns 6
 - [**Architecture**](docs/ARCHITECTURE.md)
 - [**Security Model**](docs/SECURITY.md)
 - [**Benchmarks**](docs/BENCHMARKS.md)
+
+## 🛠️ Contributing
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+See [Architecture](docs/ARCHITECTURE.md) for the module map and design notes.

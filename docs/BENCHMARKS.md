@@ -35,8 +35,8 @@ installed implementation:
 | Implementation | Time |
 |---|---|
 | **Korvex** | **~21 ms** |
-| Python 3 (CPython) | ~42 ms |
 | Node.js | ~37 ms |
+| Python 3 (CPython) | ~42 ms |
 
 Korvex is about twice as fast as CPython and clearly ahead of Node on this
 loop. Missing implementations were not installed, so their rows are omitted
@@ -50,8 +50,6 @@ rather than invented.
   CPython on the measured loop.
 - Single-run shell timing is noisy; the in-repo micro-benchmark harness is the
   reliable regression signal.
-- This machine is shared and noisy: absolute times drift by 10-20% between
-  sessions (and sometimes between runs), so compare rows measured together,
-  not numbers from different checkouts. The fused vs variable-bound A/B runs
-  back to back in the same invocation, which is why it is the trustworthy
-  number here.
+- Absolute times drift between machines and runs: compare rows measured
+  together. Reproduce with `cargo bench` (same-run A/B) — the fused vs
+  variable-bound pair runs back to back in one invocation.

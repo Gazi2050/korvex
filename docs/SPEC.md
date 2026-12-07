@@ -133,18 +133,16 @@ Seven types: `null`, `bool`, `int` (i64), `string` (UTF-8), `array`,
 
 Programs exceeding these get a clean error, never a crash:
 
-| Limit | Value | Error |
+| Limit | Value | Failure |
 |---|---|---|
 | Expression nesting | 128 | syntax error |
-| Statement / block nesting | 128 depth units | syntax error ("statements nested too deeply") |
+| Statement / block nesting | 128 depth units¹ | syntax error ("statements nested too deeply") |
 | Call depth | 10,000 | runtime error (stack overflow) |
 | Equality / formatting depth | 1,000 | truncated / unequal |
 
-Statement nesting is counted in depth units: every statement (including one
-inside a block) costs one unit, and an `if` costs a second unit because it is
-parsed both as a statement and as an expression. So roughly 64 nested `if`
-statements fit, while 128 nested `for` loops do; each `else if` link costs one
-unit.
+¹Depth units: every statement costs one unit, and an `if` costs a second
+unit (it parses as both statement and expression) — so roughly 64 nested
+`if`s fit, while 128 nested `for` loops do; each `else if` link costs one.
 
 ## 6. Errors
 

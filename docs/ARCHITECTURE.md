@@ -16,7 +16,7 @@ flowchart LR
 | Lexing | `&str` → `Token` stream with spans | `lexer.rs` (`Lexer::tokenize`) |
 | Parsing | tokens → `Program` AST | `parser.rs` (`Parser::parse_program`) |
 | Compiling | AST → `Module` of function prototypes | `compiler.rs` (`Compiler::compile`) |
-| Running | module + roots → `Value` | `vm.rs` (`Vm::run_module`) |
+| Running | module → `Value` | `vm.rs` (`Vm::run_module`) |
 | Serializing | `Module` ↔ `.kxb` bytes | `serial.rs` (`serialize` / `deserialize`) |
 | Packaging | VM binary + bytecode → standalone executable | `package.rs` (`with_payload` / `read_payload`) |
 
@@ -156,39 +156,29 @@ silent fall back to the REPL.
 
 ## Safety strategy
 
-- `#![forbid(unsafe_code)]` at the crate root.
-- No `unwrap`/`expect` on user-controlled data in the runtime path; errors
-  propagate as `Result`.
-- Depth limits: parser 128, calls 10,000, equality/formatting 1,000.
-- `.kxb` loading validates magic, version, every count against the
-  remaining input, string UTF-8, and opcodes; trailing bytes are rejected.
-- Property tests feed random programs, random bytes and random Unicode to
-  every stage.
+| Guarantee | How |
+|---|---|
+| No `unsafe` | `#![forbid(unsafe_code)]` at the crate root |
+| No panics | `Result` everywhere on user-controlled data; saturating jumps; bounds-checked registers and table lookups |
+| Bounded input | Parser depth 128, calls 10,000, equality/formatting depth 1,000 |
+| Validated loading | `.kxb` magic, version, counts-vs-remaining-input, UTF-8, opcodes; trailing bytes rejected |
+| Tested adversarially | Property tests feed random programs, bytes and Unicode to every stage |
 
 ## Performance notes
 
 Speed comes from doing less per operation, not from unsafe tricks:
 register-based instructions, superinstructions (`AddK`, `Inc`, fused
-`JumpIfLtK`), constant folding, direct local-register operands (no moves),
+`IncJumpIfLtK` counting-loop step), constant folding, direct local-register operands (no moves),
 and compiling top-level script bindings as locals. The REPL keeps top-level
 bindings as globals so state survives across inputs. A JIT is possible later
 because the bytecode is plain, portable data.
 
-## Limits and errors (mirror of SPEC §5–6; SPEC wins on conflicts)
+## Limits and errors
 
-| Limit | Value | Failure |
-|---|---|---|
-| Expression nesting | 128 | syntax error |
-| Statement / block nesting | 128 depth units | syntax error |
-| Call depth | 10,000 | runtime error (stack overflow) |
-| Equality / formatting depth | 1,000 | truncated / unequal |
-
-| Error kind | Meaning |
-|---|---|
-| syntax error | lexing or parsing failed |
-| compile error | invalid AST: constants, placement, static type mismatch |
-| runtime error | execution failed, with span and call trace |
-| bytecode error | `.kxb` file is corrupt or unsupported |
+Mirrored from [SPEC §5–6](SPEC.md); SPEC wins on any conflict. In short:
+nesting is bounded (syntax error past the limit), calls are bounded
+(runtime stack-overflow error), and every failure carries a span, a source
+line with a caret, and a call trace.
 
 ## Development
 
