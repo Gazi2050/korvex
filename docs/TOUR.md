@@ -206,6 +206,10 @@ Korvex has seven value types, and type annotations are optional but checked at r
 | `object` | `{ k: 1 }` | string keys, insertion-ordered, dot access |
 | `fn` | `fn(n) { return n; }` | first-class, including the `log` / `len` builtins |
 
+There is no `undefined` value in Korvex: missing keys and out-of-bounds
+indexes yield `null`, and reading a name that was never declared is a
+runtime error (`undefined variable 'x'`), not a value.
+
 Where annotations are checked:
 
 | Where | Syntax | Checked |
