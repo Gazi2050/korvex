@@ -94,26 +94,38 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
+            os_name: linux
+            arch: amd64
             suffix: ""
             cross: false
           - os: ubuntu-latest
             target: aarch64-unknown-linux-musl
+            os_name: linux
+            arch: arm64
             suffix: ""
             cross: true
           - os: macos-latest
             target: x86_64-apple-darwin
+            os_name: darwin
+            arch: amd64
             suffix: ""
             cross: false
           - os: macos-latest
             target: aarch64-apple-darwin
+            os_name: darwin
+            arch: arm64
             suffix: ""
             cross: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            os_name: windows
+            arch: amd64
             suffix: ".exe"
             cross: false
           - os: windows-latest
             target: aarch64-pc-windows-msvc
+            os_name: windows
+            arch: arm64
             suffix: ".exe"
             cross: false
     steps:
@@ -137,18 +149,20 @@ jobs:
         env:
           TAG: ${{ needs.version.outputs.new_tag }}
           TARGET: ${{ matrix.target }}
+          OS_NAME: ${{ matrix.os_name }}
+          ARCH: ${{ matrix.arch }}
           SUFFIX: ${{ matrix.suffix }}
         run: |
           mkdir -p dist
           ./target/release/korvex${SUFFIX} build examples/tour.kx \
-            -o "dist/tour_${TAG}_${TARGET}${SUFFIX}" \
+            -o "dist/tour_${TAG}_${OS_NAME}_${ARCH}${SUFFIX}" \
             --vm-bin "./target/${TARGET}/release/korvex${SUFFIX}"
           cp "./target/${TARGET}/release/korvex${SUFFIX}" \
-            "dist/korvex_${TAG}_${TARGET}${SUFFIX}"
+            "dist/korvex_${TAG}_${OS_NAME}_${ARCH}${SUFFIX}"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: korvex-${{ matrix.target }}
+          name: korvex-${{ matrix.os_name }}-${{ matrix.arch }}
           path: dist/*
           retention-days: 1
 

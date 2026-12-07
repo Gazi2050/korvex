@@ -37,7 +37,6 @@ installed implementation:
 | **Korvex** | **~21 ms** |
 | Python 3 (CPython) | ~42 ms |
 | Node.js | ~37 ms |
-| Lua / LuaJIT | skipped: not installed |
 
 Korvex is about twice as fast as CPython and clearly ahead of Node on this
 loop. Missing implementations were not installed, so their rows are omitted
@@ -46,7 +45,7 @@ rather than invented.
 ## Honest caveats
 
 - "Fastest interpreted language in the world" is not a claim this table
-  supports. LuaJIT-class speed needs a JIT; Korvex is a pure interpreter.
+  supports. JIT-class speed needs a JIT; Korvex is a pure interpreter.
   What this shows is that it is in the fastest-interpreter class and beats
   CPython on the measured loop.
 - Single-run shell timing is noisy; the in-repo micro-benchmark harness is the

@@ -2,8 +2,6 @@
 
 **Korvex** is a minimal interpreted programming language built from scratch in **Rust**. It pairs a clean, simple syntax with a register-based bytecode VM, optional type annotations and a single powerful loop. It is 100% safe Rust (`#![forbid(unsafe_code)]`) with zero runtime dependencies, and it can package your programs into standalone executables for Linux, macOS and Windows.
 
-The implementation is a lexer, Pratt parser, bytecode compiler, register-based VM, cycle-collecting GC, REPL and CLI.
-
 ## 🚀 Installation
 
 Ensure you have [Rust](https://rustup.rs/) (stable toolchain) installed, or download a prebuilt binary from the Releases page.
@@ -172,4 +170,3 @@ let size = len("Korvex"); // Returns 6
 - [**Architecture**](docs/ARCHITECTURE.md)
 - [**Security Model**](docs/SECURITY.md)
 - [**Benchmarks**](docs/BENCHMARKS.md)
-- [**Spec Audit**](docs/AUDIT.md)

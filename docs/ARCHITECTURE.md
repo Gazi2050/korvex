@@ -1,43 +1,58 @@
 # Korvex Architecture
 
+```mermaid
+flowchart LR
+    Source["Source text"] --> Lexer["Lexer: bytes to tokens"]
+    Lexer --> Parser["Parser: Pratt parser to AST"]
+    Parser --> Compiler["Compiler: AST to bytecode"]
+    Compiler --> VM["VM: register machine"]
+    VM --> Values["Values"]
 ```
-source text
-   │  lexer        byte slices over &str, spans
-   ▼
-tokens
-   │  parser       Pratt parser -> AST
-   ▼
-AST
-   │  compiler     register allocation, scopes, upvalues
-   ▼
-bytecode
-   │  vm           register machine, call frames, GC
-   ▼
-values
-```
+
+## Pipeline stages
+
+| Stage | Input → Output | File |
+|---|---|---|
+| Lexing | `&str` → `Token` stream with spans | `lexer.rs` (`Lexer::tokenize`) |
+| Parsing | tokens → `Program` AST | `parser.rs` (`Parser::parse_program`) |
+| Compiling | AST → `Module` of function prototypes | `compiler.rs` (`Compiler::compile`) |
+| Running | module + roots → `Value` | `vm.rs` (`Vm::run_module`) |
+| Serializing | `Module` ↔ `.kxb` bytes | `serial.rs` (`serialize` / `deserialize`) |
+| Packaging | VM binary + bytecode → standalone executable | `package.rs` (`with_payload` / `read_payload`) |
 
 ## Modules (`src/`)
 
-| Module | Responsibility |
-|---|---|
-| `source.rs` | `Span`, source text, line/column mapping |
-| `error.rs` | Error kinds, spans, call traces, rendering |
-| `token.rs` | Token kinds and tokens |
-| `lexer.rs` | Tokenizer, string escape cooking |
-| `ast.rs` | Syntax tree nodes |
-| `parser.rs` | Pratt parser with a depth limit |
-| `bytecode.rs` | Instruction set, constants, function prototypes, disassembler |
-| `interner.rs` | Deduplicated constant strings |
-| `value.rs` | Runtime values, formatting, structural equality |
-| `gc.rs` | Heap objects and the cycle-collecting mark–sweep collector |
-| `compiler.rs` | AST → bytecode |
-| `vm.rs` | The register machine |
-| `serial.rs` | `.kxb` serialization/deserialization |
-| `package.rs` | Self-contained executables (payload footer) |
-| `repl.rs` | Multiline REPL with persistent state |
-| `cli.rs` | Argument handling, `run`/`emit`/`build` |
+| Module | Responsibility | Key items |
+|---|---|---|
+| `source.rs` | `Span`, source text, line/column mapping | `Source::line_col` |
+| `error.rs` | Error kinds, spans, call traces, rendering | `ErrorKind::{Lex, Parse, Compile, Runtime, Load}` |
+| `token.rs` | Token kinds and tokens | `TokenKind`, `Token` |
+| `lexer.rs` | Tokenizer, string escape cooking | `Lexer::tokenize`, `cook_string` |
+| `ast.rs` | Syntax tree nodes | `Program`, `Stmt`, `Expr`, `TypeName` |
+| `parser.rs` | Pratt parser with a depth limit | `Parser::parse_program`, `MAX_DEPTH = 128` |
+| `bytecode.rs` | Instruction set, constants, function prototypes, disassembler | `Op`, `FunctionProto`, `Module`, `disassemble` |
+| `interner.rs` | Deduplicated constant strings | `Interner::intern` |
+| `value.rs` | Runtime values, formatting, structural equality | `Value`, `format_value`, `values_equal` |
+| `gc.rs` | Heap objects and the cycle-collecting mark–sweep collector | `Heap`, `GcObj`, `Heap::collect` |
+| `compiler.rs` | AST → bytecode | `Compiler::compile`, `Compiler::compile_repl` |
+| `vm.rs` | The register machine | `Vm::run`, `Vm::run_module` |
+| `serial.rs` | `.kxb` serialization/deserialization | `MAGIC = KXB1`, `VERSION = 1` |
+| `package.rs` | Self-contained executables (payload footer) | `Payload::{None, Invalid, Valid}`, `FOOTER_LEN = 22` |
+| `repl.rs` | Multiline REPL with persistent state | `feed`, `Outcome::{Continue, Value, Error}` |
+| `cli.rs` | Argument handling, `run`/`emit`/`build` | exit codes 0 success, 1 program error, 64 usage error |
 
 Dependencies point one way: `cli/repl → vm → compiler → parser → lexer → token/source`.
+
+```mermaid
+flowchart LR
+    CLI["cli / repl"] --> VMmod["vm"]
+    VMmod --> Compiler["compiler"]
+    Compiler --> Parser["parser"]
+    Parser --> Lexer["lexer"]
+    Lexer --> Base["token / source"]
+    VMmod --> GC["gc / value"]
+    Compiler --> Bytecode["bytecode"]
+```
 
 ## The VM
 
@@ -56,20 +71,88 @@ Dependencies point one way: `cli/repl → vm → compiler → parser → lexer �
   with a `null` fallback, jumps use saturating arithmetic, and every table
   lookup is checked, so malformed input can never panic.
 
+### Register window
+
+| Registers | Contents |
+|---|---|
+| `0` | Callee closure |
+| `1..=arity` | Call arguments / parameters |
+| `arity+1..max_registers` | Locals and temporaries (max 255 registers per function) |
+
+```mermaid
+flowchart TD
+    Fetch["Fetch instruction at ip"] --> Decode["Match on Op"]
+    Decode --> Operands["Read registers and constants"]
+    Operands --> Execute["Execute op: arithmetic, jump, call, heap alloc"]
+    Execute --> Collect["Maybe collect at allocation ops"]
+    Collect --> Next["Advance ip, or apply jump offset"]
+    Next --> Fetch
+    Execute --> Done["Return or Halt: pop frame, or exit with value"]
+```
+
 ## Values and memory
 
-`Value` is a small enum: `Null`, `Bool`, `Int(i64)`, `Str(Rc<str>)`,
-`Obj(Rc<GcObj>)`, `Native`. Heap objects are reference counted:
+| Type | Representation |
+|---|---|
+| `null`, `bool`, `int` | Inline in `Value` (`Int` is `i64`) |
+| `string` | `Rc<str>` (constants interned) |
+| `array` | Heap `Vec<Value>` |
+| `object` | Heap insertion-ordered pairs |
+| `fn` | Heap closure: prototype + captured upvalues, or a native |
+| `upvalue` | Heap cell: open stack index, or closed value |
 
-- `Array`, `Object` (insertion-ordered pairs), `Closure` (prototype +
-  captured upvalues), `Upvalue`.
+Heap objects are reference counted. Reference counting alone leaks cycles
+(a closure capturing the scope that holds it). `Heap` keeps a registry of
+`Weak` handles and runs a mark–sweep pass, and `GcObj::Drop` tears down
+deep values iteratively through a thread-local queue instead of recursing.
 
-Reference counting alone leaks cycles (a closure capturing the scope that
-holds it). `Heap` keeps a registry of `Weak` handles and runs a mark–sweep
-pass: mark from roots (stack, globals, open upvalues, frames), then clear
-the interior of every unmarked object, which breaks the cycle and lets the
-counts drop to zero. All of this is safe Rust. `KORVEX_GC_STRESS=1` forces
-a collection at every safe point, used by the test suite.
+### GC roots
+
+| Root set | Covered by |
+|---|---|
+| Value stack | every live register |
+| Globals | script and REPL bindings, `log`/`len` |
+| Open upvalues | captured-but-unclosed variables |
+| Call frames | each frame's closure |
+
+```mermaid
+flowchart TD
+    Roots["Gather roots: stack, globals, open upvalues, frame closures"] --> Mark["Mark reachable objects via worklist"]
+    Mark --> Sweep["Sweep: clear interiors of unmarked objects"]
+    Sweep --> Cycles["Cycles broken, counts drop to zero"]
+    Sweep --> Live["Marked objects stay alive"]
+```
+
+All of this is safe Rust. `KORVEX_GC_STRESS=1` forces a collection at
+every safe point, used by the test suite.
+
+## File formats
+
+### `.kxb` bytecode
+
+| Field | Encoding |
+|---|---|
+| Magic | `KXB1` |
+| Version | `u16`, currently `1` |
+| Function count | `u32`, bounded by remaining input |
+| Per function | name, arity, `max_registers`, return type, parameter types, constants, upvalue specs, code |
+| Constants | `Int(i64)` or length-prefixed UTF-8 `Str` |
+| Instructions | additive opcode tag + operands; unknown tags are load errors |
+
+Every length is validated against the remaining input, so corrupt or
+truncated input yields an error instead of a panic or a huge allocation.
+
+### Packaged executable footer
+
+| Field | Size | Notes |
+|---|---|---|
+| Checksum | 4 bytes | FNV-1a over the payload (corruption detection, not authentication) |
+| Payload length | 8 bytes | must not exceed file size |
+| Version | 2 bytes | currently `1` |
+| Magic | 8 bytes | `KORVEXBC` |
+
+Total `FOOTER_LEN = 22`. A present-but-invalid footer is an error, never a
+silent fall back to the REPL.
 
 ## Safety strategy
 
@@ -90,6 +173,22 @@ register-based instructions, superinstructions (`AddK`, `Inc`, fused
 and compiling top-level script bindings as locals. The REPL keeps top-level
 bindings as globals so state survives across inputs. A JIT is possible later
 because the bytecode is plain, portable data.
+
+## Limits and errors (mirror of SPEC §5–6; SPEC wins on conflicts)
+
+| Limit | Value | Failure |
+|---|---|---|
+| Expression nesting | 128 | syntax error |
+| Statement / block nesting | 128 depth units | syntax error |
+| Call depth | 10,000 | runtime error (stack overflow) |
+| Equality / formatting depth | 1,000 | truncated / unequal |
+
+| Error kind | Meaning |
+|---|---|
+| syntax error | lexing or parsing failed |
+| compile error | invalid AST: constants, placement, static type mismatch |
+| runtime error | execution failed, with span and call trace |
+| bytecode error | `.kxb` file is corrupt or unsupported |
 
 ## Development
 
