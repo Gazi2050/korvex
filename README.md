@@ -13,8 +13,6 @@
 
 Download the prebuilt binary for your platform from the [**latest release**](https://github.com/Gazi2050/korvex/releases/latest) — Linux, macOS and Windows, on both `amd64` and `arm64` — or build from source with `cargo build --release`.
 
-To uninstall, delete the `korvex` binary (`sudo rm /usr/local/bin/korvex` if you installed it there).
-
 ## 🕹️ Usage
 
 ### 1. Interactive REPL
