@@ -2,13 +2,11 @@ name: korvex
 
 on:
   push:
-    paths:
-      - "korvex/**"
-      - ".github/workflows/korvex.yml"
+    paths-ignore:
+      - "**.md"
   pull_request:
-    paths:
-      - "korvex/**"
-      - ".github/workflows/korvex.yml"
+    paths-ignore:
+      - "**.md"
 
 jobs:
   test:
@@ -18,9 +16,6 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: korvex
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

@@ -91,9 +91,6 @@ jobs:
       - version
       - test
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: korvex
     strategy:
       fail-fast: false
       matrix:
@@ -155,7 +152,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: korvex-${{ matrix.target }}
-          path: korvex/dist/*
+          path: dist/*
           retention-days: 1
 
   release:
