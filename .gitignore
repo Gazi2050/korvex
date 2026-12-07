@@ -1,6 +1,1 @@
-# OS metadata
-.DS_Store
-Thumbs.db
-
-# SDD scratch workspace
-.superpowers/
+/target

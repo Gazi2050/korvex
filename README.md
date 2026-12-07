@@ -2,6 +2,8 @@
 
 **Korvex** is a minimal interpreted programming language built from scratch in **Rust**. It pairs a clean, simple syntax with a register-based bytecode VM, optional type annotations and a single powerful loop. It is 100% safe Rust (`#![forbid(unsafe_code)]`) with zero runtime dependencies, and it can package your programs into standalone executables for Linux, macOS and Windows.
 
+The implementation is a lexer, Pratt parser, bytecode compiler, register-based VM, cycle-collecting GC, REPL and CLI.
+
 ## 🚀 Installation
 
 Ensure you have [Rust](https://rustup.rs/) (stable toolchain) installed, or download a prebuilt binary from the Releases page.
@@ -168,26 +170,57 @@ let size = len("Korvex"); // Returns 6
 
 ```text
 Korvex/
-└── korvex/
-    ├── Cargo.toml
-    ├── benches/          # VM micro-benchmarks
-    ├── docs/             # SPEC, ARCHITECTURE, SECURITY, AUDIT, BENCHMARKS
-    ├── examples/         # tour.kx, fizzbuzz.kx
-    ├── scripts/          # cross-language benchmark comparison
-    ├── src/              # lexer, parser, compiler, VM, GC, REPL, CLI
-    └── tests/            # conformance, CLI, security and property tests
+├── .github/workflows/   # CI and the six-target release pipeline
+├── benches/             # VM micro-benchmarks
+├── docs/                # SPEC, ARCHITECTURE, SECURITY, AUDIT, BENCHMARKS
+├── examples/            # tour.kx, fizzbuzz.kx
+├── src/                 # lexer, parser, compiler, VM, GC, REPL, CLI
+└── tests/               # conformance, CLI, security and property tests
+```
+
+### Source Layout
+
+```text
+src/
+├── main.rs      entry point
+├── lib.rs       public API (run_source, compile_source)
+├── source.rs    spans and line/column mapping
+├── error.rs     error kinds, traces, rendering
+├── token.rs     token kinds
+├── lexer.rs     tokenizer
+├── ast.rs       syntax tree
+├── parser.rs    Pratt parser (depth-limited)
+├── bytecode.rs  instruction set and prototypes
+├── interner.rs  constant strings
+├── value.rs     runtime values, formatting, equality
+├── gc.rs        heap and mark-sweep cycle collector
+├── compiler.rs  AST -> bytecode
+├── vm.rs        the register machine
+├── serial.rs    .kxb bytecode format
+├── package.rs   self-contained executables
+├── repl.rs      interactive shell
+└── cli.rs       argument handling
+```
+
+## 🛠️ Development
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo bench
 ```
 
 ## 🔒 Safety and Speed
 
 - **Safe:** `#![forbid(unsafe_code)]`, no panics on any input, no leaks (cycle-collecting GC), no file or network access from the language.
-- **Fast:** register-based bytecode, superinstructions, constant folding and local-slot resolution. Measured faster than CPython on the benchmark loop; see [docs/BENCHMARKS.md](korvex/docs/BENCHMARKS.md).
+- **Fast:** register-based bytecode, superinstructions, constant folding and local-slot resolution. Measured faster than CPython on the benchmark loop; see [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 - **Light:** a single ~0.5 MB binary, instant startup, a few MB of memory.
 
 ## 📖 Deep Dive
 
-- [**Language Specification**](korvex/docs/SPEC.md)
-- [**Architecture**](korvex/docs/ARCHITECTURE.md)
-- [**Security Model**](korvex/docs/SECURITY.md)
-- [**Benchmarks**](korvex/docs/BENCHMARKS.md)
-- [**Spec Audit**](korvex/docs/AUDIT.md)
+- [**Language Specification**](docs/SPEC.md)
+- [**Architecture**](docs/ARCHITECTURE.md)
+- [**Security Model**](docs/SECURITY.md)
+- [**Benchmarks**](docs/BENCHMARKS.md)
+- [**Spec Audit**](docs/AUDIT.md)

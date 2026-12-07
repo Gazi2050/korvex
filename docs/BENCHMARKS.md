@@ -29,8 +29,8 @@ fusion.
 
 ## Cross-language comparison
 
-`scripts/bench-compare.sh` times the same program (sum `0..N-1`, one run
-each, N = 300,000) in every installed implementation:
+The same program (sum `0..N-1`, one run each, N = 300,000) was timed in every
+installed implementation:
 
 | Implementation | Time |
 |---|---|
