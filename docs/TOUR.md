@@ -147,20 +147,23 @@ log(result); // Output: 30
 
 Korvex operators are strict about types — a mismatch is a runtime error, never a silent wrong answer.
 
-| Group | Operators | Rules |
-|---|---|---|
-| Comparison | `==` `!=` `<` `>` `<=` `>=` | ints only; result is always `bool` |
-| Logic | `&&` `\|\|` `!` | `bool` only; `&&` and `\|\|` short-circuit |
-| Arithmetic | `+` `-` `*` `/` (unary `-`) | ints (`+` also concatenates strings) |
-| Assignment | `=` `+=` `-=` `*=` `/=` | write to a variable (detail below) |
-
-| Operator | Meaning |
+| Operator | Meaning & rules |
 |---|---|
 | `=` | assign (the right-hand side is evaluated once) |
 | `+=` | add and reassign |
 | `-=` | subtract and reassign |
 | `*=` | multiply and reassign |
 | `/=` | divide and reassign |
+| `+` | add two `int`s, or concatenate two strings; anything else is an error |
+| `-` | subtract two `int`s (unary `-` negates one `int`) |
+| `*` | multiply two `int`s |
+| `/` | divide two `int`s; dividing by zero is an error |
+| `==` | equal — by value, structurally for arrays/objects, by identity for functions; different types are never equal |
+| `!=` | the opposite of `==` |
+| `<` `>` `<=` `>=` | compare two `int`s; anything else is an error |
+| `&&` | and — `bool` only, short-circuits (skips the right side when the left is `false`) |
+| `\|\|` | or — `bool` only, short-circuits (skips the right side when the left is `true`) |
+| `!` | not — flips one `bool` |
 
 - **Usage Tips:**
   - ✅ Learn precedence once: unary, then `*` `/`, then `+` `-`, then comparisons, then `==`, then `&&`, then `||`, then `=`.
