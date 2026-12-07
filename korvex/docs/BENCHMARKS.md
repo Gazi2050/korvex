@@ -37,7 +37,6 @@ each, N = 300,000) in every installed implementation:
 | **Korvex** | **~21 ms** |
 | Python 3 (CPython) | ~42 ms |
 | Node.js | ~37 ms |
-| Go Luma (the original tree-walker) | skipped: Go not installed |
 | Lua / LuaJIT | skipped: not installed |
 
 Korvex is about twice as fast as CPython and clearly ahead of Node on this
@@ -57,4 +56,3 @@ than inventing numbers; install Go, Lua or LuaJIT and rerun to fill the table.
   not numbers from different checkouts. The fused vs variable-bound A/B runs
   back to back in the same invocation, which is why it is the trustworthy
   number here.
-- The Go Luma comparison needs a Go toolchain in the environment.

@@ -5,7 +5,6 @@
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REPO="$(cd "$ROOT/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -15,12 +14,6 @@ EXPECTED=$(( N * (N - 1) / 2 ))
 cat > "$TMP/bench.kx" <<EOF
 let sum = 0;
 for (let i = 0; i < $N; i += 1) { sum += i; }
-log(sum);
-EOF
-
-cat > "$TMP/bench.lu" <<EOF
-let sum = 0;
-loop (let i = 0; i < $N; i = i + 1) { sum = sum + i; }
 log(sum);
 EOF
 
@@ -87,16 +80,6 @@ time_it() {
 echo "sum 0..$N-1 (expected $EXPECTED), one run each:"
 (cd "$ROOT" && cargo build --release -q)
 time_it korvex "$ROOT/target/release/korvex" run "$TMP/bench.kx"
-
-if command -v go >/dev/null 2>&1; then
-    if (cd "$REPO" && go build -o "$TMP/luma-go" . >/dev/null 2>&1); then
-        time_it "luma(go)" "$TMP/luma-go" run "$TMP/bench.lu"
-    else
-        echo "luma(go)     skipped (go build failed)"
-    fi
-else
-    echo "luma(go)     skipped (go not installed)"
-fi
 
 time_it python3 python3 "$TMP/bench.py"
 time_it pypy3 pypy3 "$TMP/bench.py"

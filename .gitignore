@@ -1,12 +1,6 @@
-# Binaries
-luma
-luma.exe
-
-# Build artifacts
-dist/
-bin/
-
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# SDD scratch workspace
 .superpowers/

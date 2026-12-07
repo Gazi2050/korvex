@@ -1,18 +1,99 @@
-name: korvex-release
+name: Release
 
-# Builds the Korvex VM and a packaged sample app for six targets:
-# Linux, macOS and Windows on x86_64 and aarch64.
-# Bytecode is platform independent; each binary is built per target.
+# Every commit to main (that touches non-Markdown files) releases Korvex
+# for all six targets: Linux, macOS and Windows on x86_64 and aarch64.
+#
+# Versioning: MAJOR.MINOR.PATCH, each segment rolling over at 10
+# (v1.0.9 -> v1.1.0, v1.9.9 -> v2.0.0). The first release is v1.0.0.
 
 on:
-  workflow_dispatch:
   push:
-    tags:
-      - "korvex-v*"
+    branches: ["main"]
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    name: Version & release
+    runs-on: ubuntu-latest
+    outputs:
+      new_tag: ${{ steps.versioning.outputs.new_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate next version
+        id: versioning
+        run: |
+          LATEST_TAG=$(git tag --sort=-v:refname | head -n 1)
+
+          if [ -z "$LATEST_TAG" ]; then
+            NEW_TAG="v1.0.0"
+          else
+            echo "Latest tag: $LATEST_TAG"
+            VERSION=${LATEST_TAG#v}
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+            PATCH=$((PATCH + 1))
+            if [ "$PATCH" -gt 9 ]; then
+              PATCH=0
+              MINOR=$((MINOR + 1))
+            fi
+            if [ "$MINOR" -gt 9 ]; then
+              MINOR=0
+              MAJOR=$((MAJOR + 1))
+            fi
+            NEW_TAG="v$MAJOR.$MINOR.$PATCH"
+          fi
+
+          echo "New tag: $NEW_TAG"
+          echo "new_tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Create release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ steps.versioning.outputs.new_tag }}
+          name: Korvex ${{ steps.versioning.outputs.new_tag }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  test:
+    if: github.ref == 'refs/heads/main'
+    name: Test & lint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: korvex
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy -- -D warnings
+      - name: Tests
+        run: cargo test
+
   build:
-    name: ${{ matrix.target }}
+    if: github.ref == 'refs/heads/main'
+    name: Build ${{ matrix.target }}
+    needs:
+      - version
+      - test
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: korvex
     strategy:
       fail-fast: false
       matrix:
@@ -41,10 +122,6 @@ jobs:
             target: aarch64-pc-windows-msvc
             suffix: ".exe"
             cross: false
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: korvex
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -63,15 +140,51 @@ jobs:
         run: cargo build --release
       - name: Package sample app
         shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.new_tag }}
+          TARGET: ${{ matrix.target }}
+          SUFFIX: ${{ matrix.suffix }}
         run: |
           mkdir -p dist
-          ./target/release/korvex${{ matrix.suffix }} build examples/tour.kx \
-            -o dist/tour-${{ matrix.target }}${{ matrix.suffix }} \
-            --vm-bin ./target/${{ matrix.target }}/release/korvex${{ matrix.suffix }}
-          cp ./target/${{ matrix.target }}/release/korvex${{ matrix.suffix }} \
-            dist/korvex-${{ matrix.target }}${{ matrix.suffix }}
-      - uses: actions/upload-artifact@v4
+          ./target/release/korvex${SUFFIX} build examples/tour.kx \
+            -o "dist/tour_${TAG}_${TARGET}${SUFFIX}" \
+            --vm-bin "./target/${TARGET}/release/korvex${SUFFIX}"
+          cp "./target/${TARGET}/release/korvex${SUFFIX}" \
+            "dist/korvex_${TAG}_${TARGET}${SUFFIX}"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
           name: korvex-${{ matrix.target }}
           path: korvex/dist/*
-          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    name: Upload to release
+    needs:
+      - version
+      - build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: korvex-*
+          merge-multiple: true
+
+      - name: Generate checksums
+        working-directory: dist
+        run: |
+          sha256sum * > checksums.txt
+          echo "Checksums:"
+          cat checksums.txt
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ needs.version.outputs.new_tag }}
+          files: |
+            dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
