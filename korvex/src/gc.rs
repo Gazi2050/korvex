@@ -43,42 +43,81 @@ pub enum GcObj {
     Upvalue(RefCell<UpvalueData>),
 }
 
+impl GcObj {
+    /// Move this object's children into `pending`, leaving the fields empty so
+    /// the compiler-generated drop glue for them is trivial.
+    fn detach_children(&self, pending: &mut Vec<Rc<GcObj>>) {
+        match self {
+            GcObj::Array(items) => {
+                for value in items.borrow_mut().drain(..) {
+                    queue_value(value, pending);
+                }
+            }
+            GcObj::Object(pairs) => {
+                for (_, value) in pairs.borrow_mut().drain(..) {
+                    queue_value(value, pending);
+                }
+            }
+            GcObj::Closure(data) => pending.append(&mut data.borrow_mut().upvalues),
+            GcObj::Upvalue(data) => {
+                let closed = std::mem::take(&mut data.borrow_mut().closed);
+                queue_value(closed, pending);
+            }
+        }
+    }
+}
+
 impl Drop for GcObj {
     fn drop(&mut self) {
         // Detach the children: the pending queue owns them from here, so the
         // compiler-generated drop glue for the fields is trivial.
         let queued = PENDING_DROPS.try_with(|pending| {
-            let mut pending = pending.borrow_mut();
-            match self {
-                GcObj::Array(items) => {
-                    for value in items.get_mut().drain(..) {
-                        queue_value(value, &mut pending);
-                    }
-                }
-                GcObj::Object(pairs) => {
-                    for (_, value) in pairs.get_mut().drain(..) {
-                        queue_value(value, &mut pending);
-                    }
-                }
-                GcObj::Closure(data) => pending.extend(data.get_mut().upvalues.drain(..)),
-                GcObj::Upvalue(data) => {
-                    let closed = std::mem::take(&mut data.get_mut().closed);
-                    queue_value(closed, &mut pending);
-                }
-            }
+            self.detach_children(&mut pending.borrow_mut());
         });
         if queued.is_err() {
             // The thread-local queue is already being destroyed (thread
             // exit): fall back to the ordinary recursive drop glue.
             return;
         }
-        if DRAINING
-            .try_with(|draining| draining.replace(true))
-            .unwrap_or(true)
-        {
-            // An outer Drop on this thread is already draining: the children
-            // were queued and it will pick them up.
-            return;
+        match DRAINING.try_with(|draining| draining.replace(true)) {
+            Ok(true) => {
+                // An outer Drop on this thread is already draining: the
+                // children were queued and it will pick them up.
+                return;
+            }
+            Ok(false) => {}
+            Err(_) => {
+                // Thread exit destroyed DRAINING but not PENDING_DROPS (the
+                // order is unspecified). Leaving the children in the queue
+                // would let PENDING_DROPS' destructor drop them recursively,
+                // so drain it here. No DRAINING marker is left to stop a
+                // nested fallback, hence only childless objects are dropped
+                // inside the loop: detaching first keeps the teardown
+                // iterative.
+                let mut detached = Vec::new();
+                while let Ok(Some(child)) =
+                    PENDING_DROPS.try_with(|pending| pending.borrow_mut().pop())
+                {
+                    if Rc::strong_count(&child) > 1 {
+                        // Another owner keeps it alive: dropping our handle
+                        // does not run its Drop (and must not clear fields).
+                        drop(child);
+                        continue;
+                    }
+                    if PENDING_DROPS
+                        .try_with(|pending| child.detach_children(&mut pending.borrow_mut()))
+                        .is_err()
+                    {
+                        // The queue died mid-drain; the rest falls back to
+                        // recursive glue like the early return above.
+                        drop(child);
+                        break;
+                    }
+                    detached.push(child);
+                }
+                drop(detached);
+                return;
+            }
         }
         struct DrainGuard;
         impl Drop for DrainGuard {
@@ -343,6 +382,52 @@ mod tests {
             value = heap.alloc_array(vec![value]);
         }
         drop(value);
+        assert_eq!(heap.live_count(), 0);
+    }
+
+    #[test]
+    fn collects_deep_cycle_through_pending_drops() {
+        // A 50,000-deep array chain whose tail points back to the head through
+        // a closure upvalue: one cycle only mark-sweep can break. Collection
+        // clears fields while the iterative Drop drains the queue, so this
+        // exercises the pending-drop path on a deep cycle without recursing.
+        let heap = Heap::new();
+        let head = heap.alloc_array(vec![]);
+        let mut cursor = match &head {
+            Value::Obj(rc) => rc.clone(),
+            _ => unreachable!(),
+        };
+        for _ in 0..50_000 {
+            let next = heap.alloc_array(vec![]);
+            if let GcObj::Array(items) = &*cursor {
+                items.borrow_mut().push(next.clone());
+            }
+            cursor = match next {
+                Value::Obj(rc) => rc,
+                _ => unreachable!(),
+            };
+        }
+        let upvalue = heap.alloc_upvalue(UpvalueData {
+            open: None,
+            closed: head.clone(),
+        });
+        let closure = empty_closure(&heap, vec![upvalue]);
+        if let GcObj::Array(items) = &*cursor {
+            items.borrow_mut().push(Value::Obj(closure));
+        }
+        let weak_head = match &head {
+            Value::Obj(rc) => Rc::downgrade(rc),
+            _ => unreachable!(),
+        };
+        drop(cursor);
+        drop(head);
+
+        assert!(
+            weak_head.upgrade().is_some(),
+            "the cycle keeps itself alive"
+        );
+        heap.collect(&[]);
+        assert!(weak_head.upgrade().is_none());
         assert_eq!(heap.live_count(), 0);
     }
 }

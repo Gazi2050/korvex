@@ -165,6 +165,10 @@ fn default_output(input: &str, extension: &str) -> PathBuf {
 }
 
 /// Refuse output paths that would clobber the input file or follow a symlink.
+///
+/// These checks happen before the write, so a concurrent rename in an
+/// attacker-writable directory can still race us (TOCTOU). Closing that window
+/// would need `O_NOFOLLOW`/`openat`; the residual race is accepted.
 fn check_output(input: &str, output: &Path) -> Result<(), i32> {
     if same_file(Path::new(input), output) {
         eprintln!(
@@ -179,6 +183,22 @@ fn check_output(input: &str, output: &Path) -> Result<(), i32> {
             output.display()
         );
         return Err(1);
+    }
+    // Canonical paths do not unify hardlinks, so compare inodes too. Only
+    // Unix exposes them; elsewhere the path checks above are all we have.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(input_meta), Ok(output_meta)) =
+            (std::fs::metadata(input), std::fs::metadata(output))
+            && (input_meta.dev(), input_meta.ino()) == (output_meta.dev(), output_meta.ino())
+        {
+            eprintln!(
+                "error: output path '{}' is the input file; pass -o <different path>",
+                output.display()
+            );
+            return Err(1);
+        }
     }
     Ok(())
 }

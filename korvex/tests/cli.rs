@@ -7,6 +7,30 @@ fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_korvex")
 }
 
+/// Run `command` and capture its output, retrying while the OS reports
+/// ETXTBSY. Another test thread may fork while a just-written artifact's write
+/// fd is still open; the forked child inherits that fd until it execs, which
+/// makes our exec fail with `ExecutableFileBusy`. A few short retries clear the
+/// race without changing what the tests assert.
+fn output_with_busy_retry(command: &mut Command) -> std::process::Output {
+    const ATTEMPTS: u32 = 50;
+    let mut attempt = 0;
+    loop {
+        match command.output() {
+            Ok(output) => return output,
+            Err(err) if err.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                attempt += 1;
+                assert!(
+                    attempt < ATTEMPTS,
+                    "still ETXTBSY after {ATTEMPTS} tries: {err}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(err) => panic!("spawn failed: {err}"),
+        }
+    }
+}
+
 fn temp_file(name: &str, contents: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("korvex-cli-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create temp dir");
@@ -185,11 +209,11 @@ fn build_standalone_executable() {
     );
 
     // The artifact must run on its own, with no korvex on PATH.
-    let run = Command::new(&artifact)
-        .env_clear()
-        .current_dir(artifact.parent().unwrap())
-        .output()
-        .expect("run artifact");
+    let run = output_with_busy_retry(
+        Command::new(&artifact)
+            .env_clear()
+            .current_dir(artifact.parent().unwrap()),
+    );
     assert!(run.status.success());
     assert_eq!(String::from_utf8_lossy(&run.stdout), "hi there\n");
 }
@@ -249,6 +273,35 @@ fn refuses_symlink_output() {
     let _ = std::fs::remove_file(&link);
 }
 
+#[cfg(unix)]
+#[test]
+fn refuses_hardlink_output() {
+    let src = temp_file("hardlink-src.kx", "log(1);\n");
+    let link = src.with_extension("hard");
+    let _ = std::fs::remove_file(&link);
+    std::fs::hard_link(&src, &link).expect("create hardlink");
+
+    for command in ["emit", "build"] {
+        let out = Command::new(bin())
+            .args([command, src.to_str().unwrap(), "-o", link.to_str().unwrap()])
+            .output()
+            .expect("spawn");
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{command} accepted a hardlinked output path"
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("input file"), "{command} stderr: {stderr}");
+        assert_eq!(
+            std::fs::read_to_string(&src).expect("source still readable"),
+            "log(1);\n",
+            "{command} overwrote the source through its hardlink"
+        );
+    }
+    let _ = std::fs::remove_file(&link);
+}
+
 #[test]
 fn explicit_output_path_still_works() {
     let src = temp_file("explicit-out.kx", "log(5);\n");
@@ -289,10 +342,7 @@ fn corrupted_packaged_binary_exits_1_instead_of_repl() {
     std::fs::set_permissions(&artifact, std::fs::Permissions::from_mode(0o755))
         .expect("make executable");
 
-    let out = Command::new(&artifact)
-        .stdin(Stdio::null())
-        .output()
-        .expect("run corrupted artifact");
+    let out = output_with_busy_retry(Command::new(&artifact).stdin(Stdio::null()));
     assert_eq!(
         out.status.code(),
         Some(1),
@@ -339,15 +389,12 @@ fn build_rejects_double_packaging() {
     assert!(out.status.success());
     // Packaging the already-packaged artifact must fail with a hint.
     let second = src.with_extension("second");
-    let out = Command::new(&first)
-        .args([
-            "build",
-            src.to_str().unwrap(),
-            "-o",
-            second.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn");
+    let out = output_with_busy_retry(Command::new(&first).args([
+        "build",
+        src.to_str().unwrap(),
+        "-o",
+        second.to_str().unwrap(),
+    ]));
     // The packaged binary ignores arguments and just runs its payload.
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout), "1\n");
