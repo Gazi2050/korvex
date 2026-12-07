@@ -90,3 +90,12 @@ register-based instructions, superinstructions (`AddK`, `Inc`, fused
 and compiling top-level script bindings as locals. The REPL keeps top-level
 bindings as globals so state survives across inputs. A JIT is possible later
 because the bytecode is plain, portable data.
+
+## Development
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo bench
+```

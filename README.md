@@ -166,57 +166,6 @@ log("Items:", [1, 2, 3]);
 let size = len("Korvex"); // Returns 6
 ```
 
-## 📦 Project Structure
-
-```text
-Korvex/
-├── .github/workflows/   # CI and the six-target release pipeline
-├── benches/             # VM micro-benchmarks
-├── docs/                # SPEC, ARCHITECTURE, SECURITY, AUDIT, BENCHMARKS
-├── examples/            # tour.kx, fizzbuzz.kx
-├── src/                 # lexer, parser, compiler, VM, GC, REPL, CLI
-└── tests/               # conformance, CLI, security and property tests
-```
-
-### Source Layout
-
-```text
-src/
-├── main.rs      entry point
-├── lib.rs       public API (run_source, compile_source)
-├── source.rs    spans and line/column mapping
-├── error.rs     error kinds, traces, rendering
-├── token.rs     token kinds
-├── lexer.rs     tokenizer
-├── ast.rs       syntax tree
-├── parser.rs    Pratt parser (depth-limited)
-├── bytecode.rs  instruction set and prototypes
-├── interner.rs  constant strings
-├── value.rs     runtime values, formatting, equality
-├── gc.rs        heap and mark-sweep cycle collector
-├── compiler.rs  AST -> bytecode
-├── vm.rs        the register machine
-├── serial.rs    .kxb bytecode format
-├── package.rs   self-contained executables
-├── repl.rs      interactive shell
-└── cli.rs       argument handling
-```
-
-## 🛠️ Development
-
-```bash
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo bench
-```
-
-## 🔒 Safety and Speed
-
-- **Safe:** `#![forbid(unsafe_code)]`, no panics on any input, no leaks (cycle-collecting GC), no file or network access from the language.
-- **Fast:** register-based bytecode, superinstructions, constant folding and local-slot resolution. Measured faster than CPython on the benchmark loop; see [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
-- **Light:** a single ~0.5 MB binary, instant startup, a few MB of memory.
-
 ## 📖 Deep Dive
 
 - [**Language Specification**](docs/SPEC.md)

@@ -1,6 +1,6 @@
 # Korvex Benchmarks
 
-Measured with `cargo bench` (release build: LTO, `codegen-units = 1`,
+Measured with the VM micro-benchmark harness (release build: LTO, `codegen-units = 1`,
 `opt-level = 3`) on the development machine. Numbers are medians of 3 runs
 in milliseconds per run, and they move with the hardware and the machine's
 load: treat them as orders of magnitude, not absolutes. The A/B rows below
@@ -40,8 +40,8 @@ installed implementation:
 | Lua / LuaJIT | skipped: not installed |
 
 Korvex is about twice as fast as CPython and clearly ahead of Node on this
-loop. The comparison script skips missing implementations out loud rather
-than inventing numbers; install Go, Lua or LuaJIT and rerun to fill the table.
+loop. Missing implementations were not installed, so their rows are omitted
+rather than invented.
 
 ## Honest caveats
 
@@ -49,7 +49,7 @@ than inventing numbers; install Go, Lua or LuaJIT and rerun to fill the table.
   supports. LuaJIT-class speed needs a JIT; Korvex is a pure interpreter.
   What this shows is that it is in the fastest-interpreter class and beats
   CPython on the measured loop.
-- Single-run shell timing is noisy; the in-repo `cargo bench` harness is the
+- Single-run shell timing is noisy; the in-repo micro-benchmark harness is the
   reliable regression signal.
 - This machine is shared and noisy: absolute times drift by 10-20% between
   sessions (and sometimes between runs), so compare rows measured together,

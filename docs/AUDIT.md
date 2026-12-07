@@ -4,6 +4,7 @@
 - **Tree audited:** `/home/gazi/Projects/learning/Luma/korvex` (commit `bdcd351` plus uncommitted work).
 - **Caveat:** another agent was editing `src/vm.rs`, `src/compiler.rs`, `src/bytecode.rs`, `src/serial.rs` and `docs/BENCHMARKS.md` during this audit. Line numbers are from the tree at 05:32 and may drift; function names are given where possible. Everything below was re-checked against a freshly built debug binary at 05:33.
 - **Method:** read `docs/SPEC.md`, `README.md` and all of `src/`; exercised the debug and release binaries with temporary programs under `/tmp/opencode/kxaudit`; ran `cargo test`, `cargo clippy -- -D warnings` and `cargo fmt --check` (all exit 0).
+- **Note:** paths below reflect the pre-restructure layout (`Luma/korvex` tree, `scripts/` helper); the project now lives at the repo root and `scripts/` is removed. Evidence rows are verbatim.
 
 **Summary: 8 MISMATCH, 5 UNVERIFIED, 44 MATCH.**
 
@@ -77,4 +78,4 @@
 | 2 | "One small static binary, instant startup" | README.md:91 | A ~550 KB stripped release binary exists; startup time and static linkage were not measured. | UNVERIFIED | `target/release/korvex` size |
 | 3 | Builds for Linux, macOS, Windows on x86_64 or aarch64 | README.md:44-46 | Only Linux x86_64 was exercised; other targets were not built. | UNVERIFIED | environment |
 | 4 | `cargo bench` (VM micro-benchmarks) | README.md:110 | Not run during this audit (bench file exists: `benches/vm.rs`). | UNVERIFIED | `benches/vm.rs` |
-| 5 | `scripts/bench-compare.sh` compares with other implementations | README.md:111 | Not run; it depends on other implementations being installed. | UNVERIFIED | `scripts/bench-compare.sh` |
+| 5 | the (since removed) `scripts/bench-compare.sh` compared with other implementations | README.md:111 | Not run; it depends on other implementations being installed. | UNVERIFIED | `scripts/bench-compare.sh` (removed) |
