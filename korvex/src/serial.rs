@@ -10,6 +10,10 @@ use crate::source::Span;
 use std::rc::Rc;
 
 pub const MAGIC: &[u8; 4] = b"KXB1";
+/// Bytecode format version. Opcode tags are additive: a new instruction gets a
+/// fresh number and old bytecode keeps decoding, so this only needs a bump for
+/// a breaking change to the wire format. An older reader rejects an unknown
+/// opcode with a clean load error, never a panic.
 pub const VERSION: u16 = 1;
 
 // ----------------------------------------------------------------------
@@ -233,6 +237,11 @@ fn encode_op(w: &mut Writer, op: Op) {
             w.u8(a);
         }
         Op::Halt => w.u8(46),
+        Op::IncJumpIfLtK(a, b, c) => encode2kj(w, 47, a, b, c),
+        Op::CheckBool(a) => {
+            w.u8(48);
+            w.u8(a);
+        }
     }
 }
 
@@ -343,6 +352,8 @@ fn decode_op(r: &mut Reader<'_>) -> Result<Op, Error> {
         44 => Op::CheckType(r.u8()?, tag_from(r.u8()?)?),
         45 => Op::Pop(r.u8()?),
         46 => Op::Halt,
+        47 => Op::IncJumpIfLtK(r.u8()?, r.u16()?, r.i32()?),
+        48 => Op::CheckBool(r.u8()?),
         other => return Err(Error::load(format!("unknown opcode {other}"))),
     })
 }
@@ -542,6 +553,34 @@ mod tests {
         assert_round_trip(
             "const o = { a: [1, \"x\"], b: fn(q: int) -> int { return q * 2; } }; log(o.b(21));",
         );
+    }
+
+    #[test]
+    fn round_trips_fused_counting_loop() {
+        let src = "let sum = 0; for (let i = 0; i < 10; i += 1) { sum += i; } log(sum);";
+        let module = compile(src);
+        assert!(
+            module.functions[0]
+                .code
+                .iter()
+                .any(|instr| matches!(instr.op, Op::IncJumpIfLtK(..))),
+            "expected the counting loop to fuse"
+        );
+        assert_round_trip(src);
+    }
+
+    #[test]
+    fn round_trips_logical_operand_checks() {
+        let src = "log(true && 1 == 1, false || 1 == 2);";
+        let module = compile(src);
+        assert!(
+            module.functions[0]
+                .code
+                .iter()
+                .any(|instr| matches!(instr.op, Op::CheckBool(..))),
+            "expected a CheckBool instruction"
+        );
+        assert_round_trip(src);
     }
 
     #[test]

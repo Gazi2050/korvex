@@ -108,6 +108,12 @@ fn folded_value(op: BinaryOp, left: &Expr, right: &Expr) -> Option<i64> {
     }
 }
 
+/// Signed jump offset from the instruction at `origin` to `target`, clamped
+/// to `i32` in the direction of the jump.
+fn jump_offset(target: usize, origin: usize) -> i32 {
+    (target as i64 - (origin as i64 + 1)).clamp(i32::MIN as i64, i32::MAX as i64) as i32
+}
+
 /// Arithmetic opcode for assignment operators; logical ops never reach here.
 fn arith_op(op: BinaryOp, dst: u8, left: u8, right: u8) -> Op {
     match op {
@@ -665,6 +671,7 @@ impl<'a> Compiler<'a> {
         if let Some(cond) = cond {
             exit_jumps.push(self.compile_loop_condition(cond)?);
         }
+        let body_start = self.here();
         self.cur_mut().loops.push(LoopCtx {
             break_jumps: Vec::new(),
             continue_jumps: Vec::new(),
@@ -675,27 +682,83 @@ impl<'a> Compiler<'a> {
             break_jumps: Vec::new(),
             continue_jumps: Vec::new(),
         });
+        // `for (...; i < K; i += 1)` over a local `i` fuses the increment,
+        // the bound test and the back jump into a single instruction.
+        let fused = match (cond, post) {
+            (Some(cond), Some(post)) => self.fused_loop_op(cond, post),
+            _ => None,
+        };
         if let Some(post) = post {
             for jump in ctx.continue_jumps {
                 self.patch_jump(jump);
             }
-            self.compile_post(post)?;
+            match fused {
+                Some((reg, k)) => {
+                    let offset = jump_offset(body_start, self.here());
+                    self.emit(Op::IncJumpIfLtK(reg, k, offset), post.span());
+                }
+                None => self.compile_post(post)?,
+            }
         } else {
             for jump in ctx.continue_jumps {
-                let offset = loop_start as i64 - (jump as i64 + 1);
-                let offset = i32::try_from(offset).unwrap_or(i32::MAX);
+                let offset = jump_offset(loop_start, jump);
                 if let Op::Jump(o) = &mut self.cur_mut().code[jump].op {
                     *o = offset;
                 }
             }
         }
-        let back = loop_start as i64 - (self.here() as i64 + 1);
-        self.emit(Op::Jump(i32::try_from(back).unwrap_or(i32::MIN)), span);
+        if fused.is_none() {
+            let back = jump_offset(loop_start, self.here());
+            self.emit(Op::Jump(back), span);
+        }
         for jump in exit_jumps.into_iter().chain(ctx.break_jumps) {
             self.patch_jump(jump);
         }
         self.end_scope(span);
         Ok(())
+    }
+
+    /// Recognize `for (...; i < K; i += 1)` where `i` is a local: the shape
+    /// `IncJumpIfLtK` can replace `Inc` + back `Jump`. `K` is any `i64`
+    /// literal; it is stored in the constant table and referenced by a
+    /// `u16` index.
+    fn fused_loop_op(&mut self, cond: &Expr, post: &Expr) -> Option<(u8, u16)> {
+        let Expr::Binary {
+            op: BinaryOp::Lt,
+            left,
+            right,
+            span,
+        } = cond
+        else {
+            return None;
+        };
+        let Expr::Ident(ident) = &**left else {
+            return None;
+        };
+        let bound = int_literal(right)?;
+        let Expr::Assign {
+            target,
+            op: AssignOp::Add,
+            value,
+            ..
+        } = post
+        else {
+            return None;
+        };
+        if target.name != ident.name || int_literal(value) != Some(1) {
+            return None;
+        }
+        let fn_index = self.stack.len() - 1;
+        let local_index = self.resolve_local(fn_index, &ident.name)?;
+        // A const loop variable is rejected by compile_post; never fuse it
+        // into `IncJumpIfLtK` (which would mutate it without a chance to check).
+        if self.stack[fn_index].locals[local_index].is_const {
+            return None;
+        }
+        let reg = self.stack[fn_index].locals[local_index].reg;
+        // The condition already interned K as a constant, so this reuses it.
+        let k = self.add_const(Const::Int(bound), *span).ok()?;
+        Some((reg, k))
     }
 
     /// Compile a loop condition, fusing `i < N` style comparisons into one
@@ -708,7 +771,6 @@ impl<'a> Compiler<'a> {
             span,
         } = cond
             && let Some(value) = int_literal(right)
-            && u16::try_from(value).is_ok()
         {
             let fused = match op {
                 BinaryOp::Lt => Some(0),
@@ -754,7 +816,16 @@ impl<'a> Compiler<'a> {
             let delta = if *op == AssignOp::Add { 1 } else { -1 };
             let fn_index = self.stack.len() - 1;
             if let Some(local_index) = self.resolve_local(fn_index, &target.name) {
-                let reg = self.stack[fn_index].locals[local_index].reg;
+                let (reg, is_const) = {
+                    let local = &self.stack[fn_index].locals[local_index];
+                    (local.reg, local.is_const)
+                };
+                if is_const {
+                    return Err(Error::compile(
+                        format!("cannot assign to constant '{}'", target.name),
+                        *span,
+                    ));
+                }
                 let opcode = if delta == 1 {
                     Op::Inc(reg)
                 } else {
@@ -764,6 +835,12 @@ impl<'a> Compiler<'a> {
                 return Ok(());
             }
             if let Some(upvalue) = self.resolve_upvalue(fn_index, &target.name) {
+                if self.stack[fn_index].upvalues[upvalue as usize].is_const {
+                    return Err(Error::compile(
+                        format!("cannot assign to constant '{}'", target.name),
+                        *span,
+                    ));
+                }
                 let base = self.alloc_reg(*span)?;
                 self.emit(Op::GetUpvalue(base, upvalue), *span);
                 let opcode = if delta == 1 {
@@ -979,6 +1056,9 @@ impl<'a> Compiler<'a> {
                 self.emit_jump(Op::JumpIfTrue(dst, 0), span)
             };
             let right_reg = self.compile_expr(right)?;
+            // `&&`/`||` must yield a bool: check the right operand, which is
+            // only evaluated when the left one does not short-circuit.
+            self.emit(Op::CheckBool(right_reg), right.span());
             self.emit(Op::Move(dst, right_reg), span);
             self.reset_reg(right_reg);
             self.patch_jump(jump);
@@ -1249,7 +1329,71 @@ mod tests {
         let text = disasm("for (let i = 0; i < 3; i += 1) { if (i == 1) { continue; } break; }");
         assert!(text.contains("JumpIfFalse"));
         assert!(text.contains("Jump"));
-        assert!(text.contains("CloseUpvalue") == false);
+        assert!(!text.contains("CloseUpvalue"));
+    }
+
+    #[test]
+    fn counting_loop_fuses_increment_and_test() {
+        let text = disasm("for (let i = 0; i < 3; i += 1) { log(i); }");
+        assert!(text.contains("IncJumpIfLtK"));
+        let text = disasm("for (let i = 0; i < 1000000; i += 1) { log(i); }");
+        assert!(text.contains("IncJumpIfLtK"));
+        let text = disasm("let n = 3; for (let i = 0; i < n; i += 1) { log(i); }");
+        assert!(!text.contains("IncJumpIfLtK"));
+        let text = disasm("for (let i = 0; i <= 3; i += 1) { log(i); }");
+        assert!(!text.contains("IncJumpIfLtK"));
+    }
+
+    /// Disassembled opcodes of a program, in instruction order.
+    fn ops(src: &str) -> Vec<String> {
+        disasm(src)
+            .lines()
+            .filter_map(|line| {
+                let (ip, op) = line.trim_start().split_once(' ')?;
+                ip.parse::<usize>().ok()?;
+                Some(op.to_string())
+            })
+            .collect()
+    }
+
+    /// Targets of plain `Jump` instructions.
+    fn jump_targets(ops: &[String]) -> Vec<usize> {
+        ops.iter()
+            .enumerate()
+            .filter_map(|(ip, op)| {
+                let offset: i32 = op.strip_prefix("Jump(")?.strip_suffix(')')?.parse().ok()?;
+                Some((ip as i64 + 1 + offset as i64) as usize)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fused_loop_has_a_single_back_edge() {
+        let ops = ops("for (let i = 0; i < 3; i += 1) { log(i); }");
+        assert_eq!(
+            ops.iter()
+                .filter(|op| op.starts_with("IncJumpIfLtK"))
+                .count(),
+            1
+        );
+        assert!(
+            jump_targets(&ops).is_empty(),
+            "fused loop must not emit a separate back Jump"
+        );
+    }
+
+    #[test]
+    fn continue_targets_the_fused_instruction() {
+        let ops = ops("for (let i = 0; i < 3; i += 1) { continue; }");
+        let fused_ip = ops
+            .iter()
+            .position(|op| op.starts_with("IncJumpIfLtK"))
+            .expect("loop should fuse");
+        assert_eq!(
+            jump_targets(&ops),
+            vec![fused_ip],
+            "continue must jump to the fused instruction"
+        );
     }
 
     #[test]

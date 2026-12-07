@@ -67,4 +67,9 @@ fn main() {
         "let s = \"\"; for (let i = 0; i < 20000; i += 1) { s += \"x\"; } len(s);",
         3,
     );
+    bench(
+        "var-bound loop fn 1M",
+        "fn work(n) { let sum = 0; for (let i = 0; i < n; i += 1) { sum += i; } return sum; } work(1000000);",
+        3,
+    );
 }

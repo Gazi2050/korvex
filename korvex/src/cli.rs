@@ -23,11 +23,20 @@ usage:
 
 /// Exit codes: 0 success, 1 program error, 64 usage error.
 pub fn main() -> i32 {
-    // A packaged executable carries its program inside itself.
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(payload) = package::read_payload(&exe)
-    {
-        return run_bytecode(&payload);
+    // A packaged executable carries its program inside itself. A footer that
+    // is present but invalid is an error, not a reason to fall back to the
+    // REPL: a corrupted artifact must not silently run stdin instead.
+    if let Ok(exe) = std::env::current_exe() {
+        match package::read_payload(&exe) {
+            package::Payload::Valid(payload) => return run_bytecode(&payload),
+            package::Payload::Invalid(reason) => {
+                eprintln!(
+                    "error: the Korvex payload in this executable is corrupted ({reason}); refusing to start"
+                );
+                return 1;
+            }
+            package::Payload::None => {}
+        }
     }
 
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -155,6 +164,42 @@ fn default_output(input: &str, extension: &str) -> PathBuf {
     out
 }
 
+/// Refuse output paths that would clobber the input file or follow a symlink.
+fn check_output(input: &str, output: &Path) -> Result<(), i32> {
+    if same_file(Path::new(input), output) {
+        eprintln!(
+            "error: output path '{}' is the input file; pass -o <different path>",
+            output.display()
+        );
+        return Err(1);
+    }
+    if std::fs::symlink_metadata(output).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        eprintln!(
+            "error: refusing to write through symlink '{}'; pass a regular file path",
+            output.display()
+        );
+        return Err(1);
+    }
+    Ok(())
+}
+
+/// Whether two paths resolve to the same file. The output may not exist yet,
+/// in which case its parent directory is resolved instead.
+fn same_file(a: &Path, b: &Path) -> bool {
+    fn resolve(path: &Path) -> Option<PathBuf> {
+        if path.exists() {
+            return std::fs::canonicalize(path).ok();
+        }
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let name = path.file_name()?;
+        std::fs::canonicalize(parent).ok().map(|dir| dir.join(name))
+    }
+    matches!((resolve(a), resolve(b)), (Some(a), Some(b)) if a == b)
+}
+
 fn compile_file(path: &str) -> Result<crate::bytecode::Module, i32> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
@@ -183,6 +228,9 @@ fn emit(path: &str, args: &[String]) -> i32 {
         Err(code) => return code,
     };
     let out = options.out.unwrap_or_else(|| default_output(path, "kxb"));
+    if let Err(code) = check_output(path, &out) {
+        return code;
+    }
     let bytes = serial::serialize(&module);
     match std::fs::write(&out, bytes) {
         Ok(()) => {
@@ -218,7 +266,7 @@ fn build(path: &str, args: &[String]) -> i32 {
             }
         },
     };
-    if !explicit_vm_bin && package::read_payload(&vm_path).is_some() {
+    if !explicit_vm_bin && matches!(package::read_payload(&vm_path), package::Payload::Valid(_)) {
         eprintln!(
             "error: the running binary is already packaged; pass --vm-bin <clean korvex binary>"
         );
@@ -236,6 +284,9 @@ fn build(path: &str, args: &[String]) -> i32 {
     };
     let image = package::with_payload(vm_bytes, &bytecode);
     let out = options.out.unwrap_or_else(|| default_output(path, ""));
+    if let Err(code) = check_output(path, &out) {
+        return code;
+    }
     if let Err(err) = std::fs::write(&out, image) {
         eprintln!("error: cannot write '{}': {err}", out.display());
         return 1;

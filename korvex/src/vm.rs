@@ -108,6 +108,37 @@ impl Vm {
         }
     }
 
+    /// Register index `first + offset`, saturating instead of overflowing:
+    /// crafted bytecode must never panic the VM (debug builds panic on `u8`
+    /// overflow, release builds wrap).
+    fn reg_offset(first: u8, offset: usize) -> u8 {
+        first.saturating_add(offset.min(u8::MAX as usize) as u8)
+    }
+
+    /// Increment (`delta = 1`) or decrement (`delta = -1`) a register with the
+    /// checks shared by `Inc`, `Dec` and `IncJumpIfLtK`, returning the new value.
+    fn step_reg(&mut self, base: usize, reg: u8, delta: i64, span: Span) -> Result<i64, Error> {
+        match self.read_reg(base, reg) {
+            Value::Int(x) => match x.checked_add(delta) {
+                Some(v) => {
+                    self.write_reg(base, reg, Value::Int(v));
+                    Ok(v)
+                }
+                None => Err(self.runtime_error("integer overflow", span)),
+            },
+            other => {
+                let symbol = if delta > 0 { "+=" } else { "-=" };
+                Err(self.runtime_error(
+                    format!(
+                        "operator '{symbol}' expects int, got {}",
+                        Self::type_name(&other)
+                    ),
+                    span,
+                ))
+            }
+        }
+    }
+
     fn type_name(value: &Value) -> &'static str {
         match value {
             Value::Null => "null",
@@ -406,36 +437,22 @@ impl Vm {
                         }
                     }
                 }
-                Op::Inc(reg) | Op::Dec(reg) => {
-                    let value = self.read_reg(base, reg);
-                    match value {
-                        Value::Int(x) => {
-                            let result = if matches!(instr.op, Op::Inc(..)) {
-                                x.checked_add(1)
-                            } else {
-                                x.checked_sub(1)
-                            };
-                            match result {
-                                Some(v) => self.write_reg(base, reg, Value::Int(v)),
-                                None => {
-                                    return Err(self.runtime_error("integer overflow", instr.span));
-                                }
-                            }
+                Op::Inc(reg) => {
+                    self.step_reg(base, reg, 1, instr.span)?;
+                }
+                Op::Dec(reg) => {
+                    self.step_reg(base, reg, -1, instr.span)?;
+                }
+                Op::IncJumpIfLtK(reg, k, offset) => {
+                    let next = self.step_reg(base, reg, 1, instr.span)?;
+                    let kv = match self.constant(&proto, k)? {
+                        Const::Int(i) => *i,
+                        Const::Str(_) => {
+                            return Err(self.runtime_error("expected an int constant", instr.span));
                         }
-                        other => {
-                            let symbol = if matches!(instr.op, Op::Inc(..)) {
-                                "+="
-                            } else {
-                                "-="
-                            };
-                            return Err(self.runtime_error(
-                                format!(
-                                    "operator '{symbol}' expects int, got {}",
-                                    Self::type_name(&other)
-                                ),
-                                instr.span,
-                            ));
-                        }
+                    };
+                    if next < kv {
+                        ip = ip.saturating_add_signed(offset as isize);
                     }
                 }
                 Op::Eq(dst, a, b) | Op::Neq(dst, a, b) => {
@@ -844,7 +861,7 @@ impl Vm {
                     self.maybe_collect();
                     let mut items = Vec::with_capacity(count as usize);
                     for i in 0..count {
-                        items.push(self.read_reg(base, dst + 1 + i as u8));
+                        items.push(self.read_reg(base, Self::reg_offset(dst, 1 + i as usize)));
                     }
                     let array = self.heap.alloc_array(items);
                     self.write_reg(base, dst, array);
@@ -853,8 +870,8 @@ impl Vm {
                     self.maybe_collect();
                     let mut pairs = Vec::with_capacity(count as usize);
                     for i in 0..count {
-                        let key_reg = dst + 1 + i as u8 * 2;
-                        let value_reg = key_reg + 1;
+                        let key_reg = Self::reg_offset(dst, 1 + i as usize * 2);
+                        let value_reg = key_reg.saturating_add(1);
                         let key = match self.read_reg(base, key_reg) {
                             Value::Str(s) => s,
                             other => {
@@ -908,7 +925,9 @@ impl Vm {
                 Op::Log(first, count) => {
                     let mut formatted = Vec::with_capacity(count as usize);
                     for i in 0..count {
-                        formatted.push(format_value(&self.read_reg(base, first + i)));
+                        formatted.push(format_value(
+                            &self.read_reg(base, Self::reg_offset(first, i as usize)),
+                        ));
                     }
                     if writeln!(self.output, "{}", formatted.join(" ")).is_err() {
                         return Err(self.runtime_error("cannot write output", instr.span));
@@ -921,6 +940,18 @@ impl Vm {
                             format!(
                                 "type error: expected {}, got {}",
                                 tag.name(),
+                                Self::type_name(&value)
+                            ),
+                            instr.span,
+                        ));
+                    }
+                }
+                Op::CheckBool(reg) => {
+                    let value = self.read_reg(base, reg);
+                    if !matches!(value, Value::Bool(_)) {
+                        return Err(self.runtime_error(
+                            format!(
+                                "operator '&&' or '||' expects bool, got {}",
                                 Self::type_name(&value)
                             ),
                             instr.span,

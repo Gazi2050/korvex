@@ -69,6 +69,26 @@ fn cases() -> Vec<Case> {
         // Logic
         c("logical_not", "log(!true, !false);", out("false true\n")),
         c(
+            "logical_operands",
+            "log(true && true, true && false, false || true, false || false);",
+            out("true false true false\n"),
+        ),
+        c(
+            "logical_and_right_operand",
+            "true && 5;",
+            err("runtime error: operator '&&' or '||' expects bool, got int"),
+        ),
+        c(
+            "logical_or_right_operand",
+            "false || 5;",
+            err("runtime error: operator '&&' or '||' expects bool, got int"),
+        ),
+        c(
+            "logical_short_circuit_skips_check",
+            "log(false && 5, true || 5);",
+            out("false true\n"),
+        ),
+        c(
             "short_circuit",
             "let n = 0; fn side() { n += 1; return true; } log(false && side(), n); log(true || side(), n);",
             out("false 0\ntrue 0\n"),
@@ -114,6 +134,57 @@ fn cases() -> Vec<Case> {
             "nested_break",
             "for (let i = 0; i < 2; i += 1) { for (let j = 0; j < 5; j += 1) { if (j == 1) { break; } log(i, j); } }",
             out("0 0\n1 0\n"),
+        ),
+        // Fused counting loops (`IncJumpIfLtK`)
+        c(
+            "fused_counting_loop",
+            "for (let i = 0; i < 4; i += 1) { log(i); }",
+            out("0\n1\n2\n3\n"),
+        ),
+        c(
+            "fused_continue",
+            "for (let i = 0; i < 5; i += 1) { if (i == 2) { continue; } log(i); }",
+            out("0\n1\n3\n4\n"),
+        ),
+        c(
+            "fused_break",
+            "for (let i = 0; i < 100; i += 1) { if (i == 3) { break; } log(i); }",
+            out("0\n1\n2\n"),
+        ),
+        c(
+            "fused_nested",
+            "for (let i = 0; i < 2; i += 1) { for (let j = 0; j < 2; j += 1) { log(i, j); } }",
+            out("0 0\n0 1\n1 0\n1 1\n"),
+        ),
+        c(
+            "non_fused_variable_bound",
+            "let n = 3; for (let i = 0; i < n; i += 1) { log(i); }",
+            out("0\n1\n2\n"),
+        ),
+        c(
+            "fused_bound_at_u16_max",
+            "for (let i = 65533; i < 65535; i += 1) { log(i); }",
+            out("65533\n65534\n"),
+        ),
+        c(
+            "fused_bound_above_u16",
+            "for (let i = 65535; i < 65536; i += 1) { log(i); }",
+            out("65535\n"),
+        ),
+        c(
+            "fused_large_bound",
+            "for (let i = 999998; i < 1000000; i += 1) { log(i); }",
+            out("999998\n999999\n"),
+        ),
+        c(
+            "fused_overflow",
+            "for (let i = 0; i < 10; i += 1) { i = 9223372036854775807; }",
+            err("runtime error: integer overflow"),
+        ),
+        c(
+            "fused_non_int",
+            "for (let i = 0; i < 10; i += 1) { i = \"x\"; }",
+            err("runtime error: operator '+=' expects int, got string"),
         ),
         c(
             "for_init_is_scoped",
@@ -289,6 +360,16 @@ fn cases() -> Vec<Case> {
         c(
             "local_const_assign",
             "fn f() { const c = 1; c = 2; }",
+            err("compile error: cannot assign to constant"),
+        ),
+        c(
+            "for_post_local_const",
+            "for (const i = 0; i < 3; i += 1) { log(i); }",
+            err("compile error: cannot assign to constant"),
+        ),
+        c(
+            "for_post_captured_const",
+            "const c = 0; fn f() { for (let j = 0; j < 3; c += 1) { j += 1; } return c; } log(f());",
             err("compile error: cannot assign to constant"),
         ),
         c(

@@ -195,6 +195,135 @@ fn build_standalone_executable() {
 }
 
 #[test]
+fn build_refuses_to_overwrite_extensionless_input() {
+    // `korvex build prog` defaults its output to `prog`, the input itself.
+    let src = temp_file("extensionless", "log(1);\n");
+    let dir = src.parent().expect("temp dir").to_path_buf();
+    let out = Command::new(bin())
+        .current_dir(&dir)
+        .args(["build", "extensionless"])
+        .output()
+        .expect("spawn");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "expected a clean failure, stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("input file"), "unexpected stderr: {stderr}");
+    assert_eq!(
+        std::fs::read_to_string(&src).expect("source still readable"),
+        "log(1);\n",
+        "the source file was overwritten"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_symlink_output() {
+    let src = temp_file("symlink-src.kx", "log(1);\n");
+    let target = temp_file("symlink-target", "do not touch");
+    let link = src.with_extension("link");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&target, &link).expect("create symlink");
+
+    for command in ["emit", "build"] {
+        let out = Command::new(bin())
+            .args([command, src.to_str().unwrap(), "-o", link.to_str().unwrap()])
+            .output()
+            .expect("spawn");
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{command} accepted a symlinked output path"
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("symlink"), "{command} stderr: {stderr}");
+        assert_eq!(
+            std::fs::read_to_string(&target).expect("target readable"),
+            "do not touch",
+            "{command} wrote through the symlink"
+        );
+    }
+    let _ = std::fs::remove_file(&link);
+}
+
+#[test]
+fn explicit_output_path_still_works() {
+    let src = temp_file("explicit-out.kx", "log(5);\n");
+    let out_path = src.with_extension("explicit.kxb");
+    let _ = std::fs::remove_file(&out_path);
+    let out = Command::new(bin())
+        .args([
+            "emit",
+            src.to_str().unwrap(),
+            "-o",
+            out_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("spawn");
+    assert!(
+        out.status.success(),
+        "emit failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out_path.is_file(), "output was not written");
+}
+
+#[cfg(unix)]
+#[test]
+fn corrupted_packaged_binary_exits_1_instead_of_repl() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = std::env::temp_dir().join(format!("korvex-cli-{}-packaged", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let artifact = dir.join("corrupted-app");
+    let mut bytes = std::fs::read(bin()).expect("read the korvex binary");
+    // A footer with Korvex magic but a checksum that cannot match.
+    bytes.extend_from_slice(&0xDEAD_BEEFu32.to_le_bytes());
+    bytes.extend_from_slice(&0u64.to_le_bytes());
+    bytes.extend_from_slice(&korvex::package::VERSION.to_le_bytes());
+    bytes.extend_from_slice(korvex::package::MAGIC);
+    std::fs::write(&artifact, &bytes).expect("write artifact");
+    std::fs::set_permissions(&artifact, std::fs::Permissions::from_mode(0o755))
+        .expect("make executable");
+
+    let out = Command::new(&artifact)
+        .stdin(Stdio::null())
+        .output()
+        .expect("run corrupted artifact");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "a corrupted artifact must exit 1, stdout: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("corrupted"), "unexpected stderr: {stderr}");
+    assert!(
+        !String::from_utf8_lossy(&out.stdout).contains(">>"),
+        "the corrupted artifact fell back to the REPL"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn plain_binary_still_starts_the_repl() {
+    let mut child = Command::new(bin())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    drop(child.stdin.take()); // EOF immediately
+    let out = child.wait_with_output().expect("wait");
+    assert_eq!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stdout).contains(">>"));
+}
+
+#[test]
 fn build_rejects_double_packaging() {
     let src = temp_file("double.kx", "log(1);\n");
     let first = src.with_extension("first");

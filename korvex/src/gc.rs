@@ -12,6 +12,16 @@ use std::rc::{Rc, Weak};
 
 const INITIAL_GC_THRESHOLD: usize = 1024;
 
+thread_local! {
+    /// Child objects whose owning `Rc` was released during a teardown. The
+    /// outermost `Drop` drains this queue in a loop, so tearing down a deeply
+    /// nested value never recurses.
+    static PENDING_DROPS: RefCell<Vec<Rc<GcObj>>> = const { RefCell::new(Vec::new()) };
+    /// Whether a `Drop` on this thread is already draining the queue. Nested
+    /// drops only enqueue their children and return.
+    static DRAINING: Cell<bool> = const { Cell::new(false) };
+}
+
 #[derive(Debug)]
 pub struct ClosureData {
     pub proto: Rc<FunctionProto>,
@@ -31,6 +41,65 @@ pub enum GcObj {
     Object(RefCell<Vec<(Rc<str>, Value)>>),
     Closure(RefCell<ClosureData>),
     Upvalue(RefCell<UpvalueData>),
+}
+
+impl Drop for GcObj {
+    fn drop(&mut self) {
+        // Detach the children: the pending queue owns them from here, so the
+        // compiler-generated drop glue for the fields is trivial.
+        let queued = PENDING_DROPS.try_with(|pending| {
+            let mut pending = pending.borrow_mut();
+            match self {
+                GcObj::Array(items) => {
+                    for value in items.get_mut().drain(..) {
+                        queue_value(value, &mut pending);
+                    }
+                }
+                GcObj::Object(pairs) => {
+                    for (_, value) in pairs.get_mut().drain(..) {
+                        queue_value(value, &mut pending);
+                    }
+                }
+                GcObj::Closure(data) => pending.extend(data.get_mut().upvalues.drain(..)),
+                GcObj::Upvalue(data) => {
+                    let closed = std::mem::take(&mut data.get_mut().closed);
+                    queue_value(closed, &mut pending);
+                }
+            }
+        });
+        if queued.is_err() {
+            // The thread-local queue is already being destroyed (thread
+            // exit): fall back to the ordinary recursive drop glue.
+            return;
+        }
+        if DRAINING
+            .try_with(|draining| draining.replace(true))
+            .unwrap_or(true)
+        {
+            // An outer Drop on this thread is already draining: the children
+            // were queued and it will pick them up.
+            return;
+        }
+        struct DrainGuard;
+        impl Drop for DrainGuard {
+            fn drop(&mut self) {
+                let _ = DRAINING.try_with(|draining| draining.set(false));
+            }
+        }
+        let _guard = DrainGuard;
+        // Each popped child may itself queue grandchildren (its Drop sees
+        // DRAINING set and returns), so the queue is drained to exhaustion
+        // without growing the stack.
+        while let Ok(Some(child)) = PENDING_DROPS.try_with(|pending| pending.borrow_mut().pop()) {
+            drop(child);
+        }
+    }
+}
+
+fn queue_value(value: Value, pending: &mut Vec<Rc<GcObj>>) {
+    if let Value::Obj(child) = value {
+        pending.push(child);
+    }
 }
 
 /// Heap owning all tracked objects. It is deliberately not `Clone`: one heap
@@ -261,5 +330,19 @@ mod tests {
         drop(arr);
         heap.collect(&[]);
         assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn deep_value_teardown_is_iterative() {
+        // Dropping a 100,000-deep nested array must not recurse through the
+        // stack. This runs in the ordinary (debug) test profile, where the
+        // recursive drop used to abort around 30,000 levels.
+        let heap = Heap::new();
+        let mut value = Value::Int(0);
+        for _ in 0..100_000 {
+            value = heap.alloc_array(vec![value]);
+        }
+        drop(value);
+        assert_eq!(heap.live_count(), 0);
     }
 }

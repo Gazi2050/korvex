@@ -71,9 +71,12 @@ Seven types: `null`, `bool`, `int` (i64), `string` (UTF-8), `array`,
 1. **Scoping.** Lexical. Every block (`if`/`else` branch, `for` body,
    function body) creates a scope; a `for` initializer lives in the loop's
    own scope. Closures capture the environment where they were defined.
-   At the top level of a file, `let` bindings are lexical, so a function can
-   only see top-level bindings declared before it. In the REPL, top-level
-   bindings persist for the session and are visible to later inputs.
+   At the top level of a file, `fn name()` declarations are global bindings:
+   every top-level function can see every top-level function, including ones
+   declared later, so mutual recursion works. Other top-level `let`/`const`
+   bindings are lexical: they are visible only to code (including functions)
+   declared after them. In the REPL, all top-level bindings persist as
+   globals for the session and are visible to later inputs.
 2. **Declarations.** `let` creates a mutable binding, `const` an immutable
    one. Assigning to a constant is an error (compile-time when statically
    known, runtime otherwise). Assigning to an undeclared name is a runtime

@@ -8,10 +8,13 @@
 
 use std::cell::RefCell;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 
+use korvex::bytecode::{FunctionProto, Instr, Module, Op};
+use korvex::source::{Source, Span};
+use korvex::vm::Vm;
 use korvex::{package, serial};
 
 // ----------------------------------------------------------------------
@@ -78,7 +81,7 @@ fn temp_dir(label: &str) -> PathBuf {
     dir
 }
 
-fn write_file(dir: &PathBuf, name: &str, bytes: &[u8]) -> PathBuf {
+fn write_file(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let path = dir.join(name);
     std::fs::write(&path, bytes).expect("write temp file");
     path
@@ -254,6 +257,41 @@ fn random_bytes_behind_valid_magic_never_panic() {
     }
 }
 
+/// Build a one-function module from raw ops, bypassing the compiler.
+fn module_with(code: Vec<Op>, max_registers: u8) -> Module {
+    let mut proto = FunctionProto::empty("main");
+    proto.max_registers = max_registers;
+    proto.code = code
+        .into_iter()
+        .map(|op| Instr {
+            op,
+            span: Span::new(0, 0),
+        })
+        .collect();
+    Module {
+        functions: vec![Rc::new(proto)],
+    }
+}
+
+#[test]
+fn extreme_register_operands_do_not_panic() {
+    // `dst + 1 + i`, `dst + 1 + i * 2` and `first + i` overflow `u8` when the
+    // base register is 255. Debug builds panic on that; the VM must instead
+    // return a normal Result. This runs in the ordinary (debug) test profile.
+    let cases = [
+        vec![Op::NewArray(u8::MAX, 2), Op::Halt],
+        vec![Op::Log(u8::MAX, 2), Op::Halt],
+        vec![Op::NewObject(u8::MAX, 1), Op::Halt],
+    ];
+    let source = Source::new("<crafted>", "");
+    for code in cases {
+        let module = module_with(code, u8::MAX);
+        let mut vm = Vm::with_output(Box::new(io::sink()));
+        // Any Ok/Err is fine: returning at all is the assertion.
+        let _ = vm.run_module(&module, &source);
+    }
+}
+
 // ----------------------------------------------------------------------
 // 2. Packaged-binary footer abuse
 // ----------------------------------------------------------------------
@@ -276,42 +314,54 @@ fn packaged_footer_abuse_is_rejected() {
     let image = package::with_payload(b"VM IMAGE".to_vec(), b"payload bytes");
     let valid = path("valid.bin", &image);
     assert_eq!(
-        package::read_payload(&valid).as_deref(),
-        Some(&b"payload bytes"[..])
+        package::read_payload(&valid),
+        package::Payload::Valid(b"payload bytes".to_vec())
     );
 
-    // Truncated footer: shorter than the footer itself.
+    // Truncated footer: shorter than the footer itself (no magic present).
     let short = path("short.bin", b"KORVEX");
-    assert_eq!(package::read_payload(&short), None);
+    assert_eq!(package::read_payload(&short), package::Payload::None);
 
     // Footer cut by one byte: the magic no longer sits at the end.
     let cut = path("cut.bin", &image[..image.len() - 1]);
-    assert_eq!(package::read_payload(&cut), None);
+    assert_eq!(package::read_payload(&cut), package::Payload::None);
 
     // Valid magic but an absurd declared payload length.
     let mut absurd = b"VM".to_vec();
     absurd.extend_from_slice(&footer(0, u64::MAX));
     let absurd = path("absurd.bin", &absurd);
-    assert_eq!(package::read_payload(&absurd), None);
+    assert!(matches!(
+        package::read_payload(&absurd),
+        package::Payload::Invalid(_)
+    ));
 
     // Payload length larger than the file.
     let mut too_long = b"VM".to_vec();
     too_long.extend_from_slice(&footer(0, 1000));
     let too_long = path("too-long.bin", &too_long);
-    assert_eq!(package::read_payload(&too_long), None);
+    assert!(matches!(
+        package::read_payload(&too_long),
+        package::Payload::Invalid(_)
+    ));
 
     // Bad checksum: correct structure, corrupted checksum byte.
     let mut bad_checksum = package::with_payload(b"VM".to_vec(), b"data");
     let footer_start = bad_checksum.len() - package::FOOTER_LEN as usize;
     bad_checksum[footer_start] ^= 0xFF;
     let bad_checksum = path("bad-checksum.bin", &bad_checksum);
-    assert_eq!(package::read_payload(&bad_checksum), None);
+    assert!(matches!(
+        package::read_payload(&bad_checksum),
+        package::Payload::Invalid(_)
+    ));
 
     // Corrupted payload byte with an intact footer: checksum mismatch.
     let mut bad_payload = package::with_payload(b"VM".to_vec(), b"data");
     bad_payload[2] ^= 0xFF; // first payload byte
     let bad_payload = path("bad-payload.bin", &bad_payload);
-    assert_eq!(package::read_payload(&bad_payload), None);
+    assert!(matches!(
+        package::read_payload(&bad_payload),
+        package::Payload::Invalid(_)
+    ));
 
     // Valid magic but unsupported version.
     let mut bad_version = b"VM".to_vec();
@@ -319,11 +369,14 @@ fn packaged_footer_abuse_is_rejected() {
     f[12..14].copy_from_slice(&99u16.to_le_bytes());
     bad_version.extend_from_slice(&f);
     let bad_version = path("bad-version.bin", &bad_version);
-    assert_eq!(package::read_payload(&bad_version), None);
+    assert!(matches!(
+        package::read_payload(&bad_version),
+        package::Payload::Invalid(_)
+    ));
 
     // A plain file that merely contains the magic somewhere is not a package.
     let plain = path("plain.bin", b"not a package KORVEXBC at all");
-    assert_eq!(package::read_payload(&plain), None);
+    assert_eq!(package::read_payload(&plain), package::Payload::None);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -101,6 +101,8 @@ pub enum Op {
     JumpIfLeK(u8, u16, i32),
     JumpIfGtK(u8, u16, i32),
     JumpIfGeK(u8, u16, i32),
+    /// Fused counting-loop step: `reg += 1`, then jump if `reg < k`.
+    IncJumpIfLtK(u8, u16, i32),
 
     // Functions
     Call(u8, u8),
@@ -125,6 +127,8 @@ pub enum Op {
     // Builtins / checks
     Log(u8, u8),
     CheckType(u8, TypeTag),
+    /// The register must hold a `bool` (right operand of `&&`/`||`).
+    CheckBool(u8),
 
     Pop(u8),
     Halt,

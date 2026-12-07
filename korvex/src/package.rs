@@ -29,39 +29,68 @@ pub fn with_payload(mut vm_binary: Vec<u8>, bytecode: &[u8]) -> Vec<u8> {
     vm_binary
 }
 
+/// What the trailing footer of a binary says about an embedded payload.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Payload {
+    /// No Korvex footer: an ordinary binary.
+    None,
+    /// Our footer magic is present but the footer or payload is invalid
+    /// (unsupported version, impossible length, unreadable or bad checksum).
+    Invalid(&'static str),
+    /// A validated bytecode payload.
+    Valid(Vec<u8>),
+}
+
 /// Read an embedded payload from `path`, if it is a packaged Korvex binary.
 /// Only the footer is read first, so normal startup stays cheap.
-pub fn read_payload(path: &Path) -> Option<Vec<u8>> {
-    let mut file = File::open(path).ok()?;
-    let len = file.metadata().ok()?.len();
+///
+/// A file with no footer magic is [`Payload::None`]; a file that claims to be
+/// packaged but fails validation is [`Payload::Invalid`], never `None`, so a
+/// corrupted executable cannot silently fall back to the REPL.
+pub fn read_payload(path: &Path) -> Payload {
+    let Ok(mut file) = File::open(path) else {
+        return Payload::None;
+    };
+    let Ok(metadata) = file.metadata() else {
+        return Payload::None;
+    };
+    let len = metadata.len();
     if len < FOOTER_LEN {
-        return None;
+        return Payload::None;
     }
-    file.seek(SeekFrom::End(-(FOOTER_LEN as i64))).ok()?;
+    if file.seek(SeekFrom::End(-(FOOTER_LEN as i64))).is_err() {
+        return Payload::None;
+    }
     let mut footer = [0u8; FOOTER_LEN as usize];
-    file.read_exact(&mut footer).ok()?;
+    if file.read_exact(&mut footer).is_err() {
+        return Payload::None;
+    }
     if &footer[14..22] != MAGIC {
-        return None;
+        return Payload::None;
     }
     let version = u16::from_le_bytes([footer[12], footer[13]]);
     if version != VERSION {
-        return None;
+        return Payload::Invalid("unsupported payload version");
     }
     let mut len_bytes = [0u8; 8];
     len_bytes.copy_from_slice(&footer[4..12]);
     let payload_len = u64::from_le_bytes(len_bytes);
     if payload_len > len - FOOTER_LEN {
-        return None;
+        return Payload::Invalid("payload length exceeds file size");
     }
     let checksum = u32::from_le_bytes([footer[0], footer[1], footer[2], footer[3]]);
     let start = len - FOOTER_LEN - payload_len;
-    file.seek(SeekFrom::Start(start)).ok()?;
-    let mut payload = vec![0u8; payload_len as usize];
-    file.read_exact(&mut payload).ok()?;
-    if fnv1a(&payload) != checksum {
-        return None;
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return Payload::Invalid("cannot read payload");
     }
-    Some(payload)
+    let mut payload = vec![0u8; payload_len as usize];
+    if file.read_exact(&mut payload).is_err() {
+        return Payload::Invalid("cannot read payload");
+    }
+    if fnv1a(&payload) != checksum {
+        return Payload::Invalid("payload checksum mismatch");
+    }
+    Payload::Valid(payload)
 }
 
 #[cfg(test)]
@@ -88,7 +117,7 @@ mod tests {
         let bytecode = b"pretend bytecode \x00\x01\x02";
         let image = with_payload(b"VM BINARY IMAGE".to_vec(), bytecode);
         write(&path, &image);
-        assert_eq!(read_payload(&path).as_deref(), Some(bytecode.as_slice()));
+        assert_eq!(read_payload(&path), Payload::Valid(bytecode.to_vec()));
         let _ = std::fs::remove_file(&path);
     }
 
@@ -96,7 +125,7 @@ mod tests {
     fn plain_binary_has_no_payload() {
         let path = temp_path("plain.bin");
         write(&path, b"just a normal executable");
-        assert_eq!(read_payload(&path), None);
+        assert_eq!(read_payload(&path), Payload::None);
         let _ = std::fs::remove_file(&path);
     }
 
@@ -107,7 +136,7 @@ mod tests {
         let last = image.len() - 10; // inside the checksum/length area
         image[last] ^= 0xFF;
         write(&path, &image);
-        assert_eq!(read_payload(&path), None);
+        assert!(matches!(read_payload(&path), Payload::Invalid(_)));
         let _ = std::fs::remove_file(&path);
     }
 }

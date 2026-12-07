@@ -45,6 +45,11 @@ pub struct Parser<'a> {
     tokens: Vec<Token<'a>>,
     pos: usize,
     depth: usize,
+    /// Recursion depth of statements/blocks and `else if` chains. Kept
+    /// separate from `depth` so a deep expression inside a statement does not
+    /// consume the statement budget (and vice versa); both are bounded by
+    /// `MAX_DEPTH`, which is safe in debug builds.
+    stmt_depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -53,6 +58,7 @@ impl<'a> Parser<'a> {
             tokens,
             pos: 0,
             depth: 0,
+            stmt_depth: 0,
         }
     }
 
@@ -118,6 +124,31 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_statement(&mut self) -> Result<Stmt, Error> {
+        self.enter_stmt()?;
+        let result = self.parse_statement_inner();
+        self.leave_stmt();
+        result
+    }
+
+    /// Bound statement/block nesting: 1,000 nested `for` loops or function
+    /// declarations must be a syntax error, not a stack overflow.
+    fn enter_stmt(&mut self) -> Result<(), Error> {
+        self.stmt_depth += 1;
+        if self.stmt_depth > MAX_DEPTH {
+            self.stmt_depth -= 1;
+            return Err(Error::parse(
+                "statements nested too deeply",
+                self.cur().span,
+            ));
+        }
+        Ok(())
+    }
+
+    fn leave_stmt(&mut self) {
+        self.stmt_depth -= 1;
+    }
+
+    fn parse_statement_inner(&mut self) -> Result<Stmt, Error> {
         match self.cur().kind {
             TokenKind::Let | TokenKind::Const => {
                 let is_const = self.check(TokenKind::Const);
@@ -497,6 +528,15 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_if(&mut self) -> Result<Expr, Error> {
+        // `else if` recurses directly (not through parse_expression), so it
+        // needs the same bound as statements.
+        self.enter_stmt()?;
+        let result = self.parse_if_inner();
+        self.leave_stmt();
+        result
+    }
+
+    fn parse_if_inner(&mut self) -> Result<Expr, Error> {
         let start = self.advance().span.start; // if
         self.expect(TokenKind::LParen)?;
         let cond = self.parse_expression(LOWEST)?;
@@ -769,5 +809,24 @@ mod tests {
         assert!(parse_err("{ a: 1, a: 2 };").contains("duplicate object key"));
         let deep = "[".repeat(600);
         assert!(parse_err(&deep).contains("too deeply"));
+    }
+
+    #[test]
+    fn deep_statement_nesting_is_an_error_not_a_crash() {
+        let nested_for = format!(
+            "{}for (;;) {{}}{}",
+            "for (;;) {".repeat(1000),
+            "}".repeat(1000)
+        );
+        assert!(parse_err(&nested_for).contains("too deeply"));
+
+        let nested_fn = format!("{}fn f() {{}}{}", "fn f() {".repeat(1000), "}".repeat(1000));
+        assert!(parse_err(&nested_fn).contains("too deeply"));
+
+        let else_if = format!(
+            "if (true) {{}} {} else {{}}",
+            "else if (true) {} ".repeat(3000)
+        );
+        assert!(parse_err(&else_if).contains("too deeply"));
     }
 }
