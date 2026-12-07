@@ -61,26 +61,18 @@ Korvex provides two ways to store data depending on whether you need to change i
   - ✅ Use `let` for counters or values that must be updated.
   - ❌ Don't try to reassign a `const`. The interpreter will throw an error.
 
+| Operator | Meaning |
+|---|---|
+| `=` | assign (the right-hand side is evaluated once) |
+| `+=` | add and reassign |
+| `-=` | subtract and reassign |
+| `*=` | multiply and reassign |
+| `/=` | divide and reassign |
+
 ```kx
 let score = 100;    // Can be updated
 const PI = 3;       // Fixed value
 score += 10;
-```
-
-### Data Types
-
-Korvex has seven value types, and annotations are optional.
-
-- **How it works:** Every value is one of `null`, `bool`, `int` (64-bit), `string`, `array`, `object` or `fn`. Adding `: type` after a binding, parameter or `->` return checks the value at runtime.
-- **Usage Tips:**
-  - ✅ Annotate boundaries (function parameters and returns) to catch wrong types early.
-  - ✅ Leave annotations off while prototyping; add them when the shape settles.
-  - ❌ Don't annotate with a type the value can't hold — obvious mismatches are compile errors.
-
-```kx
-let age: int = 20;
-let name: string = "Korvex";
-fn add(a: int, b: int) -> int { return a + b; }
 ```
 
 ### Arrays
@@ -143,6 +135,12 @@ Korvex features a powerful, single-keyword loop that handles all iteration needs
   - ✅ Use `break` to exit and `continue` to skip to the next iteration.
   - ❌ Don't omit the semicolons inside the `for` parentheses.
 
+| Form | Shape | Use |
+|---|---|---|
+| Classic | `for (let i = 0; i < n; i += 1) { }` | counted iteration |
+| While idiom | `for (; cond; ) { }` | loop while a condition holds |
+| Infinite | `for (;;) { break; }` | exit with `break` |
+
 ```kx
 for (let i = 0; i < 5; i += 1) {
     if (i == 2) { continue; }
@@ -203,6 +201,41 @@ log("Items:", [1, 2, 3]);
 let size = len("Korvex"); // Returns 6
 ```
 
+### Data Types
+
+Korvex has seven value types, and type annotations are optional but checked at runtime.
+
+| Type | Example | Notes |
+|---|---|---|
+| `null` | `null` | absence of a value; missing keys and out-of-bounds indexes yield it |
+| `bool` | `true` | only `true` / `false`; required for conditions and logic operands |
+| `int` | `42` | 64-bit signed; overflow and division by zero are runtime errors |
+| `string` | `"hi"` | UTF-8 text; `+` concatenates strings |
+| `array` | `[1, "a"]` | ordered, heterogeneous, starts at index `0` |
+| `object` | `{ k: 1 }` | string keys, insertion-ordered, dot access |
+| `fn` | `fn(n) { return n; }` | first-class, including the `log` / `len` builtins |
+
+Where annotations are checked:
+
+| Where | Syntax | Checked |
+|---|---|---|
+| Binding | `let x: int = 1;` | on binding and every later assignment |
+| Parameter | `fn f(a: int)` | on every call |
+| Return | `fn f() -> int` | on explicit `return` and implicit last-expression value |
+
+Without an annotation a binding accepts anything (`any`, no check). `array` and `object` checks are shallow — element types are not verified.
+
+- **Usage Tips:**
+  - ✅ Annotate boundaries (function parameters and returns) to catch wrong types early.
+  - ✅ Leave annotations off while prototyping; add them when the shape settles.
+  - ❌ Don't annotate with a type the value can't hold — obvious mismatches are compile errors.
+
+```kx
+let age: int = 20;
+let name: string = "Korvex";
+fn add(a: int, b: int) -> int { return a + b; }
+```
+
 ## ⚡ Performance Snapshot
 
 | Implementation | Sum loop (same program, one run) |
@@ -212,12 +245,6 @@ let size = len("Korvex"); // Returns 6
 | Python 3 (CPython) | ~42 ms |
 
 Full numbers and caveats: [Benchmarks](docs/BENCHMARKS.md).
-
-## 🔒 Safety Snapshot
-
-- `#![forbid(unsafe_code)]` — no `unsafe` anywhere, no panics on any input.
-- No leaks (cycle-collecting GC); no file or network access from the language.
-- Full model: [Security](docs/SECURITY.md) · Internals: [Architecture](docs/ARCHITECTURE.md).
 
 ## 📖 Deep Dive
 
