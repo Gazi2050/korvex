@@ -1,0 +1,23 @@
+[package]
+name = "korvex"
+version = "1.0.0"
+edition = "2024"
+description = "Korvex: a fast, lightweight, safe interpreted programming language"
+license = "MIT"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "korvex"
+path = "src/main.rs"
+
+[[bench]]
+name = "vm"
+harness = false
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+strip = true

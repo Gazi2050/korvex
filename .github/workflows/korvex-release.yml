@@ -1,0 +1,184 @@
+name: Release
+
+# Every commit to main (that touches non-Markdown files) releases Korvex
+# for all six targets: Linux, macOS and Windows on x86_64 and aarch64.
+#
+# Versioning: MAJOR.MINOR.PATCH, each segment rolling over at 10
+# (v1.0.9 -> v1.1.0, v1.9.9 -> v2.0.0). The first release is v1.0.0.
+
+on:
+  push:
+    branches: ["main"]
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    name: Version & release
+    runs-on: ubuntu-latest
+    outputs:
+      new_tag: ${{ steps.versioning.outputs.new_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate next version
+        id: versioning
+        run: |
+          LATEST_TAG=$(git tag --sort=-v:refname | head -n 1)
+
+          if [ -z "$LATEST_TAG" ]; then
+            NEW_TAG="v1.0.0"
+          else
+            echo "Latest tag: $LATEST_TAG"
+            VERSION=${LATEST_TAG#v}
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+            PATCH=$((PATCH + 1))
+            if [ "$PATCH" -gt 9 ]; then
+              PATCH=0
+              MINOR=$((MINOR + 1))
+            fi
+            if [ "$MINOR" -gt 9 ]; then
+              MINOR=0
+              MAJOR=$((MAJOR + 1))
+            fi
+            NEW_TAG="v$MAJOR.$MINOR.$PATCH"
+          fi
+
+          echo "New tag: $NEW_TAG"
+          echo "new_tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Create release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ steps.versioning.outputs.new_tag }}
+          name: Korvex ${{ steps.versioning.outputs.new_tag }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  test:
+    if: github.ref == 'refs/heads/main'
+    name: Test & lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy -- -D warnings
+      - name: Tests
+        run: cargo test
+
+  build:
+    if: github.ref == 'refs/heads/main'
+    name: Build ${{ matrix.target }}
+    needs:
+      - version
+      - test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            suffix: ""
+            cross: false
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            suffix: ""
+            cross: true
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            suffix: ""
+            cross: false
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            suffix: ""
+            cross: false
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            suffix: ".exe"
+            cross: false
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            suffix: ".exe"
+            cross: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Add target
+        run: rustup target add ${{ matrix.target }}
+      - name: Install cross
+        if: matrix.cross
+        run: cargo install cross --locked
+      - name: Build VM (cross)
+        if: matrix.cross
+        run: cross build --release --target ${{ matrix.target }}
+      - name: Build VM (native toolchain)
+        if: ${{ !matrix.cross }}
+        run: cargo build --release --target ${{ matrix.target }}
+      - name: Build host VM for packaging
+        run: cargo build --release
+      - name: Package sample app
+        shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.new_tag }}
+          TARGET: ${{ matrix.target }}
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          mkdir -p dist
+          ./target/release/korvex${SUFFIX} build examples/tour.kx \
+            -o "dist/tour_${TAG}_${TARGET}${SUFFIX}" \
+            --vm-bin "./target/${TARGET}/release/korvex${SUFFIX}"
+          cp "./target/${TARGET}/release/korvex${SUFFIX}" \
+            "dist/korvex_${TAG}_${TARGET}${SUFFIX}"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: korvex-${{ matrix.target }}
+          path: dist/*
+          retention-days: 1
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    name: Upload to release
+    needs:
+      - version
+      - build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: korvex-*
+          merge-multiple: true
+
+      - name: Generate checksums
+        working-directory: dist
+        run: |
+          sha256sum * > checksums.txt
+          echo "Checksums:"
+          cat checksums.txt
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ needs.version.outputs.new_tag }}
+          files: |
+            dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

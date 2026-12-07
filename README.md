@@ -1,191 +1,226 @@
-# Luma – A Minimal Programming Language
+# Korvex – A Fast, Lightweight, Safe Programming Language
 
-**Luma** is a minimal interpreted programming language built from scratch in **Go**. It is purely designed to provide a clean and simple syntax without extra complexity.
+**Korvex** is a minimal interpreted programming language built from scratch in **Rust**. It pairs a clean, simple syntax with a register-based bytecode VM, optional type annotations and a single powerful loop. It is 100% safe Rust (`#![forbid(unsafe_code)]`) with zero runtime dependencies, and it can package your programs into standalone executables for Linux, macOS and Windows.
+
+The implementation is a lexer, Pratt parser, bytecode compiler, register-based VM, cycle-collecting GC, REPL and CLI.
 
 ## 🚀 Installation
 
-Ensure you have [Go](https://go.dev/) (version 1.18+) installed.
+Ensure you have [Rust](https://rustup.rs/) (stable toolchain) installed, or download a prebuilt binary from the Releases page.
 
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/Gazi2050/Luma.git
-cd Luma
+git clone https://github.com/Gazi2050/Korvex.git
+cd Korvex
 ```
 
 ### 2. Global Installation
 
-| Platform       | One-Line Install Command                                                         | 🗑️ Uninstall                       |
-| :------------- | :------------------------------------------------------------------------------- | :--------------------------------- |
-| **🐧 Linux**   | `go build -o luma main.go && sudo mv luma /usr/local/bin/luma`                   | `sudo rm /usr/local/bin/luma`      |
-| **🍎 macOS**   | `go build -o luma main.go && sudo mv luma /usr/local/bin/luma`                   | `sudo rm /usr/local/bin/luma`      |
-| **🪟 Windows** | `go build -o luma.exe main.go && move luma.exe C:\Windows\System32\` (CMD Admin) | `del C:\Windows\System32\luma.exe` |
+| Platform       | One-Line Install Command                                                             | 🗑️ Uninstall                      |
+| :------------- | :----------------------------------------------------------------------------------- | :-------------------------------- |
+| **🐧 Linux**   | `cargo build --release && sudo mv target/release/korvex /usr/local/bin/korvex`        | `sudo rm /usr/local/bin/korvex`    |
+| **🍎 macOS**   | `cargo build --release && sudo mv target/release/korvex /usr/local/bin/korvex`        | `sudo rm /usr/local/bin/korvex`    |
+| **🪟 Windows** | `cargo build --release && move target\release\korvex.exe C:\Windows\System32\` (Admin) | `del C:\Windows\System32\korvex.exe` |
 
-The `luma` command is now ready!
+The `korvex` command is now ready!
 
 ## 🕹️ Usage
 
-Luma provides two primary environments for development.
+Korvex provides two primary environments for development.
 
 ### 1. Interactive REPL
 
-Execute code line by line for quick testing.
+Execute code line by line for quick testing. The REPL supports multi-line input, keeps state between lines, and survives errors.
 
 ```bash
-./luma
+korvex
 ```
 
 **Example:**
 
 ```text
->> let name = "Luma";
->> log("Hello " + name)
-Hello Luma
+>> let name = "Korvex";
+>> log("Hello " + name);
+Hello Korvex
+>> 1 + 2;
+3
 ```
 
-_(Use `Ctrl+C` to exit)_
+_(Use `Ctrl+D` or `:quit` to exit)_
 
 ### 2. Script Execution
 
-Run entire `.lu` files containing your Luma code.
+Run entire `.kx` files containing your Korvex code.
 
 ```bash
-./luma run index.lu
+korvex run index.kx
+```
+
+### 3. Bytecode and Standalone Binaries
+
+```bash
+korvex emit app.kx -o app.kxb   # portable bytecode
+korvex build app.kx -o app     # one executable, no Korvex needed to run it
+./app
 ```
 
 ## ✨ Features
 
 ### Variables
 
-Luma provides two ways to store data depending on whether you need to change it later.
+`let` declarations create mutable variables; `const` declarations are read-only.
 
-- **How it works:**
-  - `let` declarations create mutable variables. You can reassign them using the `=` operator (e.g., `x = 20;`).
-  - `const` declarations are read-only. Once assigned, their value is locked.
-- **Usage Tips:**
-  - ✅ Use `const` for values that never change (like configuration or math constants).
-  - ✅ Use `let` for counters or values that must be updated.
-  - ❌ Don't try to reassign a `const`. The interpreter will throw an error.
-
-```lu
+```kx
 let score = 100;    // Can be updated
-const PI = 3.14;    // Fixed value
+const PI = 3;       // Fixed value
+score += 10;
+```
+
+### Types
+
+Korvex has seven value types: `null`, `bool`, `int` (64-bit), `string`, `array`, `object` and `fn`. Annotations are optional and checked at runtime.
+
+```kx
+let age: int = 20;
+let name: string = "Korvex";
+fn add(a: int, b: int) -> int { return a + b; }
 ```
 
 ### Arrays
 
-Represent ordered lists of values.
+Ordered lists that can hold any mix of values. Access starts at index `0`.
 
-- **How it works:** Arrays in Luma can store a mix of any type (numbers, strings, booleans, even other arrays or objects). Accessing elements starts at index `0`.
-- **Usage Tips:**
-  - ✅ Use `len()` to get the size of an array before looping.
-  - ✅ Use arrays for lists of similar items.
-  - ❌ Don't access an index larger than the array size; it will return `null`.
-
-```lu
-let list = [1, "Luma", true];
+```kx
+let list = [1, "Korvex", true];
 log(list[0]); // Output: 1
 ```
 
 ### Objects
 
-Store data in key-value pairs, similar to a dictionary or map.
+Store data in key-value pairs and read it with dot notation.
 
-- **How it works:** You can access property values using the **Dot Notation** (e.g., `user.name`).
-- **Usage Tips:**
-  - ✅ Use objects to group related data (like a user's profile).
-  - ✅ Keys are strings by default.
-  - ❌ Don't use reserved keywords as object keys.
-
-```lu
+```kx
 let user = { name: "Gazi", id: 1 };
 log(user.name); // Output: Gazi
 ```
 
 ### Condition
 
-Control the flow of your program based on logic.
-
-- **How it works:** The `if` statement evaluates a condition. If it is `true`, the first block runs. If `false`, the optional `else` block runs.
-- **Usage Tips:**
-  - ✅ Always wrap your condition in parentheses `()`.
-  - ✅ Use comparison operators like `==`, `!=`, `>`, `<`, `>=`, `<=`.
-  - ❌ Don't forget the `{}` curly braces even for single-line logic.
-
-```lu
+```kx
 if (score > 50) {
     log("Winner!");
+} else if (score > 10) {
+    log("Close");
 } else {
     log("Try Again");
 }
 ```
 
+Combine conditions with `&&`, `||` and `!`.
+
 ### Loop
 
-Luma features a powerful, single-keyword loop that handles all iteration needs.
+One keyword handles every loop: `for (init; condition; post)`. Every section is optional.
 
-- **How it works:** The `loop` takes three parts separated by semicolons: `initialization; condition; increment`.
-- **Usage Tips:**
-  - ✅ Be careful with infinite loops; ensure the condition eventually becomes `false`.
-  - ✅ Use `let` for the iterator variable inside the loop initialization.
-  - ❌ Don't omit the semicolons inside the `loop` parentheses.
-
-```lu
-loop (let i = 0; i < 5; i = i + 1) {
+```kx
+for (let i = 0; i < 5; i += 1) {
     log("Iteration:", i);
 }
+
+for (; condition; ) { }   // while
+for (;;) { break; }      // infinite, exit with break
 ```
+
+`break` and `continue` work as expected.
 
 ### Function
 
-Functions are "First-Class" in Luma, meaning they can be assigned to variables and passed around.
+Functions are first-class: assign them, pass them, return them.
 
-- **How it works:** Use the `fn` keyword followed by the name, parameters, and a block of code. Use `return` to send a value back.
-- **Usage Tips:**
-  - ✅ Give your functions descriptive names like `calculateTotal`.
-  - ✅ Use functions to avoid repeating code.
-  - ❌ Functions without a `return` statement will return the value of the last expression executed.
-
-```lu
+```kx
 fn greet(name) {
     return "Hello, " + name;
 }
 log(greet("User"));
+
+let double = fn(n) { return n * 2; };
 ```
 
 ### Math
 
-Luma handles complex mathematical expressions with ease.
+Standard precedence (`*` and `/` before `+` and `-`), overridable with parentheses. Integers are 64-bit; overflow and division by zero are clean runtime errors, never crashes.
 
-- **How it works:** It follows standard math precedence (Multiplication/Division before Addition/Subtraction). Parentheses `()` can be used to override this.
-- **Usage Tips:**
-  - ✅ Use `()` to make your math logic easier to read.
-  - ✅ Both integers and decimals are supported.
-  - ❌ Don't mix incompatible types (like `10 + "string"`) unless you intend to concatenate.
-
-```lu
+```kx
 let result = (10 + 2) * 5 / 2;
 log(result); // Output: 30
 ```
 
 ### Built-in Functions
 
-Standard tools that come pre-installed in Luma.
+- `log(...)`: Prints one or more values.
+- `len(val)`: Number of characters in a string or items in an array.
 
-- **How it works:**
-  - `log(...)`: Prints one or more values to the console. It works for arrays and nested objects too!
-  - `len(val)`: Returns the number of characters in a string or items in an array.
-- **Usage Tips:**
-  - ✅ Use `log()` with multiple arguments to debug values easily.
-  - ✅ Use `len()` to check if a string is empty (`len(str) == 0`).
-
-```lu
+```kx
 log("Items:", [1, 2, 3]);
-let size = len("Luma"); // Returns 4
+let size = len("Korvex"); // Returns 6
 ```
+
+## 📦 Project Structure
+
+```text
+Korvex/
+├── .github/workflows/   # CI and the six-target release pipeline
+├── benches/             # VM micro-benchmarks
+├── docs/                # SPEC, ARCHITECTURE, SECURITY, AUDIT, BENCHMARKS
+├── examples/            # tour.kx, fizzbuzz.kx
+├── src/                 # lexer, parser, compiler, VM, GC, REPL, CLI
+└── tests/               # conformance, CLI, security and property tests
+```
+
+### Source Layout
+
+```text
+src/
+├── main.rs      entry point
+├── lib.rs       public API (run_source, compile_source)
+├── source.rs    spans and line/column mapping
+├── error.rs     error kinds, traces, rendering
+├── token.rs     token kinds
+├── lexer.rs     tokenizer
+├── ast.rs       syntax tree
+├── parser.rs    Pratt parser (depth-limited)
+├── bytecode.rs  instruction set and prototypes
+├── interner.rs  constant strings
+├── value.rs     runtime values, formatting, equality
+├── gc.rs        heap and mark-sweep cycle collector
+├── compiler.rs  AST -> bytecode
+├── vm.rs        the register machine
+├── serial.rs    .kxb bytecode format
+├── package.rs   self-contained executables
+├── repl.rs      interactive shell
+└── cli.rs       argument handling
+```
+
+## 🛠️ Development
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo bench
+```
+
+## 🔒 Safety and Speed
+
+- **Safe:** `#![forbid(unsafe_code)]`, no panics on any input, no leaks (cycle-collecting GC), no file or network access from the language.
+- **Fast:** register-based bytecode, superinstructions, constant folding and local-slot resolution. Measured faster than CPython on the benchmark loop; see [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+- **Light:** a single ~0.5 MB binary, instant startup, a few MB of memory.
 
 ## 📖 Deep Dive
 
-To understand how Luma translates text into logic, check out the implementation details:
-
-- [**The Luma Engine**](LANGUAGE_DETAILS.md)
+- [**Language Specification**](docs/SPEC.md)
+- [**Architecture**](docs/ARCHITECTURE.md)
+- [**Security Model**](docs/SECURITY.md)
+- [**Benchmarks**](docs/BENCHMARKS.md)
+- [**Spec Audit**](docs/AUDIT.md)

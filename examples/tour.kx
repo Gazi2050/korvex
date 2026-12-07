@@ -1,0 +1,68 @@
+// Korvex language tour: every construct in one program.
+// Run with: korvex run examples/tour.kx
+
+// Values and annotations
+const MAX: int = 100;
+let name: string = "Korvex";
+let version: int = 1;
+let ready: bool = true;
+let nothing = null;
+
+// Arrays and objects (trailing commas allowed)
+let nums: array = [10, 20, 30,];
+let user: object = { name: name, age: version, };
+
+log("Hello " + user.name);
+log(nums[0]);
+log(len(nums));
+
+// Math, comparisons, logic
+let result: int = (10 + 2) * 3;
+log(result > 30);
+log(!(result == 36));
+
+if (result > 30 && ready) {
+    log("big and ready");
+} else if (result > 10 || !ready) {
+    log("medium");
+} else {
+    log("small");
+}
+
+// Functions with typed parameters and return type
+fn greet(person: string) -> string {
+    if (len(person) > 0) {
+        return "Hi, " + person;
+    }
+    return "Hi, guest";
+}
+log(greet(user.name));
+
+// Closures capture their environment
+fn makeCounter() -> fn {
+    let count: int = 0;
+    return fn() -> int {
+        count += 1;
+        return count;
+    };
+}
+let next = makeCounter();
+log(next());
+log(next());
+
+// The one loop: for. Every section is optional.
+let i = 0;
+for (; i < 3; ) {
+    log(i);
+    i += 1;
+}
+
+for (let j = 0; j < 10; j += 1) {
+    if (j == 2) {
+        continue;
+    }
+    if (j == 5) {
+        break;
+    }
+    log(j);
+}
